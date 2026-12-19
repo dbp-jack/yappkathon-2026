@@ -1,4 +1,5 @@
 'use client'
+import Image from 'next/image'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -204,7 +205,18 @@ export function NetworkRoom({ code, member, act, busy, profile, online, refresh,
       const sig = signals.find((s) => s.peer === person.id)
       return (
         <button className="net-row" key={person.id} onClick={() => see(person)}>
-          <Zodiac animal={person.animal} size={55} />
+          {section === 'all' ? (
+            <Image
+              className="zodiac"
+              src={`/art/yappu-zodiac/${String(person.animal + 1).padStart(2, '0')}.webp`}
+              alt={animals[person.animal] + '띠'}
+              width={55}
+              height={55}
+              unoptimized
+            />
+          ) : (
+            <Zodiac animal={person.animal} size={55} />
+          )}
           <span>
             <strong>{person.nickname}</strong>
             <small>{connection(me, person)[0]}</small>

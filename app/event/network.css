@@ -172,6 +172,10 @@
   text-align: left;
   padding: 14px 0;
 }
+.net-list img.zodiac {
+  flex-shrink: 0;
+  border-radius: 50%;
+}
 .net-top .net-row {
   border-top: 1px dashed #dfe3d6;
   padding: 11px 0;
