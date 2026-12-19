@@ -10,22 +10,33 @@ import type { Mine, Signal, Detail, Entry, Couple, Reading } from '@/lib/domain'
 
 import { api, useMailboxSocket } from '@/lib/client'
 import { Chat, Rooms } from './Chat'
+import type { JoinedRoom } from '@/lib/event'
 import type { Letters } from '@/lib/domain'
 const empty: Letters = { items: [], pendingCount: 0 }
 const message = (err: unknown) =>
   err instanceof Error && /[가-힣]/.test(err.message)
     ? err.message
     : '편지를 불러오지 못했어. 잠시 후 다시 시도해 줘.'
-export default function App() {
+export default function App({
+  eventCode,
+  renderJoin,
+}: {
+  eventCode?: string
+  renderJoin?: (profile: Mine) => React.ReactNode
+} = {}) {
   const route = usePathname()
   const demo = /^\/demo(\/|$)/.test(route)
   const path = demo ? (route.slice(5) === '/' || !route.slice(5) ? '/inbox' : route.slice(5)) : route
-  const [, page, id] = path.split('/')
+  const [, segment, id] = path.split('/')
+  const [eventRooms, setEventRooms] = useState<JoinedRoom[]>([])
+  const [listError, listFailed] = useState(false)
+  const [previousDraft, edit] = useState<Draft | null>(null)
   const [me, user] = useState<Mine | null>(null),
     [ready, init] = useState(false),
     [busy, lock] = useState(false)
   const [draft, fill] = useState<Draft | null>(null),
     [chosen, reveal] = useState<number | null>(null)
+  const page = eventCode ? (draft ? 'tarot' : me ? 'result' : 'input') : segment
   const [letters, mail] = useState<Letters>(empty),
     [people, feed] = useState<Entry[]>()
   const [detail, look] = useState<Detail>(),
@@ -53,25 +64,48 @@ export default function App() {
     },
     [demo],
   )
+  const listing = useRef(0)
+  const roomList = useCallback(async () => {
+    if (demo || eventCode) return
+    const requestId = ++listing.current
+    try {
+      const data = await api<{ rooms: JoinedRoom[] }>('event/rooms')
+      if (requestId === listing.current) {
+        setEventRooms(data.rooms)
+        listFailed(false)
+      }
+    } catch {
+      if (requestId === listing.current) listFailed(true)
+    }
+  }, [demo, eventCode])
+  const eventMatch = eventRooms.find((room) => room.match)
+  const currentRoom = eventMatch ?? eventRooms[0]
   const [mailReady, setMailReady] = useState(false)
+  const [mailError, setMailError] = useState(false)
   const [revision, tick] = useState(0)
   const request = useRef(0)
   const reloadMail = useCallback(async () => {
+    if (eventCode) return
     if (!me?.eligible) return
     const seq = ++request.current
-    const data = await api<Letters>('signals/inbox')
+    const data = await api<Letters>('signals/inbox').catch((error) => {
+      if (seq === request.current) setMailError(true)
+      throw error
+    })
     if (seq !== request.current) return
     mail(data)
+    setMailError(false)
     setMailReady(true)
     tick((v) => v + 1)
-  }, [me?.eligible, me?.id])
+  }, [me?.eligible, me?.id, eventCode])
   const refresh = useCallback(() => {
     reloadMail().catch(() => {})
   }, [reloadMail])
   const socketRefresh = useCallback(() => {
-    tick(v => v + 1)
+    tick((v) => v + 1)
+    if (!location.pathname.startsWith('/chat/')) void roomList()
     refresh()
-  }, [refresh])
+  }, [refresh, roomList])
   const online = useMailboxSocket(letters.realtime, socketRefresh)
   const active = letters.items.find((s) => s.status === 'ACCEPTED')
   const resetDemo = async () => {
@@ -111,13 +145,22 @@ export default function App() {
     }
   }, [ready, attempt])
   useEffect(() => {
-    if (!me?.eligible) return
+    if (!ready || eventCode) return
+    if (!me?.eligible && page !== 'rooms') {
+      if (!page || page === 'result') void roomList()
+      return
+    }
     let stopped = false
     const poll = () => {
-      if (!stopped && !document.hidden) refresh()
+      if (stopped || document.hidden) return
+      if (!['chat', 'match', 'tarot'].includes(page)) void roomList()
+      refresh()
     }
     poll()
-    const timer = setInterval(poll, !online && !demo ? 4500 : page === 'chat' && !demo ? 9000 : 30000)
+    const timer = setInterval(
+      poll,
+      page === 'rooms' || (!online && !demo) ? 4500 : page === 'chat' && !demo ? 9000 : 30000,
+    )
     document.addEventListener('visibilitychange', poll)
     window.addEventListener('santa-demo', poll)
     return () => {
@@ -126,7 +169,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', poll)
       window.removeEventListener('santa-demo', poll)
     }
-  }, [me?.id, me?.eligible, refresh, demo, online, page])
+  }, [ready, me?.id, me?.eligible, refresh, demo, online, page, roomList, eventCode])
   useEffect(() => {
     if (!mailReady || !['chat', 'match'].includes(page) || active?.id === id) return
     celebrate(undefined)
@@ -147,6 +190,7 @@ export default function App() {
         if (!draft && !working.current) go(me ? '/result' : '/input', true)
         return
       }
+      if (page === 'rooms') return
       if (!me) {
         go('/input', true)
         return
@@ -170,7 +214,7 @@ export default function App() {
         look(undefined)
         const v = await api<Detail>('compat/' + id)
         if (current) look(v)
-      } else if (page === 'inbox' || page === 'rooms') await reloadMail()
+      } else if (page === 'inbox') return
       else if ((page === 'match' || page === 'chat') && id) {
         if (match?.id === id) return
         if (page === 'chat') {
@@ -192,7 +236,10 @@ export default function App() {
     return () => {
       current = false
     }
-  }, [path, ready, attempt, me?.id, go, reloadMail])
+  }, [path, page, ready, attempt, me?.id, go, reloadMail])
+  useEffect(() => {
+    if (eventCode) window.scrollTo(0, 0)
+  }, [eventCode, page])
   async function work(action: () => Promise<void>) {
     if (working.current) return false
     working.current = true
@@ -211,7 +258,11 @@ export default function App() {
   function pick(choice: number) {
     if (!draft) return
     work(async () => {
-      const { profileId } = await api<{ profileId: string }>('profiles', { ...draft, choice })
+      const { profileId } = await api<{ profileId: string }>('profiles', {
+        ...draft,
+        choice,
+        createOnly: !!eventCode || !me,
+      })
       const p = await api<Mine>('profiles/' + profileId)
       request.current++
       mail(empty)
@@ -223,6 +274,7 @@ export default function App() {
         new Promise((r) => setTimeout(r, 1500)),
       ])
       user({ ...p, ai_result: result })
+      edit(null)
       fill(null)
       if (location.pathname === '/tarot') go('/result', true)
     })
@@ -294,35 +346,87 @@ export default function App() {
           >
             다시 시도하기
           </button>
-          <button className="text-button" onClick={() => go('/')}>
+          <button
+            className="text-button"
+            onClick={() => (eventCode ? location.assign('/event') : go('/'))}
+          >
             처음으로
           </button>
         </div>
       )
-    if (!page) return <Landing me={me} go={go} />
+    if (!page) return <Landing me={me} go={go} room={currentRoom} ready={ready} />
     if (!ready) return wait
+    if (page === 'input' && (active || eventMatch))
+      return (
+        <div className="empty">
+          <Art name="yappu-letter" />
+          <h2>진행 중인 대화가 있어요</h2>
+          <p>새 운세를 뽑으려면 먼저 채팅방에서 대화를 마쳐 주세요.</p>
+          <button className="primary" onClick={() => go('/rooms')}>
+            나의 채팅방
+          </button>
+        </div>
+      )
     if (page === 'input')
       return (
         <Input
           me={me}
+          room={eventCode}
+          initial={previousDraft}
           start={(v) => {
+            edit(null)
             fill(v)
-            go('/tarot')
+            if (!eventCode) go('/tarot')
           }}
         />
       )
     if (page === 'tarot' && draft)
       return <Tarot name={draft.nickname} busy={busy} pick={pick} chosen={chosen} />
+    if (page === 'rooms')
+      return !mailReady && !mailError && me?.eligible ? (
+        wait
+      ) : (
+        <Rooms
+          items={letters.items}
+          events={eventRooms}
+          listError={listError || mailError}
+          retry={() => {
+            void roomList()
+            refresh()
+          }}
+          eligible={!!me?.eligible}
+          leaveEvent={(code, matchId) =>
+            work(async () => {
+              try {
+                await api('event/' + code, { action: 'leave', matchId })
+                notify('현장 대화를 끝냈어.')
+              } finally {
+                await roomList()
+              }
+            })
+          }
+          go={go}
+          demo={demo}
+          leave={leave}
+          busy={busy}
+          reset={resetDemo}
+        />
+      )
     if (!me) return wait
     if (page === 'result' && me.ai_result)
-      return <Result me={me} go={go} share={share} busy={busy} notify={notify} />
-    if (page === 'feed' && people) return <Feed me={me} go={go} people={people} active={active} />
-    if (page === 'rooms')
-      return mailReady ? (
-        <Rooms items={letters.items} go={go} demo={demo} leave={leave} busy={busy} reset={resetDemo} />
-      ) : (
-        wait
+      return (
+        <Result
+          me={me}
+          go={go}
+          share={share}
+          busy={busy}
+          notify={notify}
+          entry={renderJoin?.(me)}
+          room={currentRoom}
+        />
       )
+    if (page === 'feed' && people)
+      return <Feed me={me} go={go} people={people} active={active} eventMatch={eventMatch} />
     if (page === 'chat' && active && active.id === id)
       return (
         <Chat
@@ -346,16 +450,30 @@ export default function App() {
           detail={detail}
           signal={letters.items.find((s) => s.other.id === id)}
           active={active}
+          eventMatch={eventMatch}
           demo={demo}
           send={send}
           busy={busy}
         />
+      )
+    if (page === 'inbox' && mailError && !mailReady)
+      return (
+        <div className="empty">
+          <p>신호함에 연결하지 못했어요.</p>
+          <button className="secondary" onClick={refresh}>
+            다시 연결하기
+          </button>
+          <button className="text-button" onClick={() => go('/rooms')}>
+            나의 채팅방
+          </button>
+        </div>
       )
     if (page === 'inbox')
       return !mailReady ? (
         wait
       ) : (
         <Inbox
+          eventMatch={eventMatch}
           go={go}
           demo={demo}
           items={letters.items}
@@ -375,7 +493,7 @@ export default function App() {
     u: '/feed',
     inbox: '/result',
     match: '/rooms',
-    rooms: '/inbox',
+    rooms: me?.eligible ? '/inbox' : '/',
     chat: '/rooms',
   }
   return (
@@ -393,18 +511,28 @@ export default function App() {
             aria-label="뒤로"
             disabled={busy}
             onClick={() =>
-              demo && page === 'inbox'
-                ? location.assign('/')
-                : go(demo && page === 'u' ? '/inbox' : previous[page] || '/')
+              eventCode
+                ? page === 'tarot'
+                  ? (edit(draft), fill(null))
+                  : location.assign('/event')
+                : demo && page === 'inbox'
+                  ? location.assign('/')
+                  : go(demo && page === 'u' ? '/inbox' : previous[page] || '/')
             }
           >
             <ChevronLeft />
           </button>
-          <button className="wordmark" onClick={() => go('/')} disabled={busy}>
+          <button
+            className="wordmark"
+            onClick={() => (eventCode ? location.assign('/') : go('/'))}
+            disabled={busy}
+          >
             Santa <span>YAPP</span>
           </button>
           <div>
-            {me?.eligible && page !== 'tarot' ? (
+            {eventCode ? (
+              <span className="entry-code">현장 · {eventCode}</span>
+            ) : me?.eligible && page !== 'tarot' ? (
               <>
                 {!demo && (
                   <>
@@ -420,7 +548,7 @@ export default function App() {
                   <Mail size={21} />
                   {letters.pendingCount > 0 && <i>{letters.pendingCount}</i>}
                 </button>
-                {active && (
+                {(active || eventMatch) && (
                   <button aria-label="채팅방 관리" onClick={() => go('/rooms')}>
                     <MessageCircle size={21} />
                     <i className="active-dot" />

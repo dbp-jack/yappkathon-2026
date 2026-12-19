@@ -87,20 +87,26 @@ async function route(req: NextRequest) {
     }
     const ip = req.headers.get('x-real-ip') ?? 'local'
     if (a === 'profiles' && !b && post) {
-      const data = createBody.safeParse(body)
+      const data = createBody.extend({ createOnly: z.boolean().optional() }).safeParse(body)
       if (!data.success) fail('닉네임과 생년월일을 다시 확인해 줘.')
-      const values = calculate(data.data)
+      const values = calculate({ ...data.data, confirmed: true })
       await limited('new' + hash(ip), 100)
       const key = randomBytes(32).toString('hex')
-      const p = check(
-        await db
-          .from('profiles')
-          .insert({ ...values, session_hash: hash(key) })
-          .select('id')
-          .single(),
-      )!
-      if (token) check(await db.from('profiles').delete().eq('session_hash', token))
-      const res = json({ profileId: p.id })
+      const issued = await db.rpc('santa_issue_profile', {
+        p_previous: token,
+        p_next: hash(key),
+        p_create_only: data.data.createOnly === true,
+        p_card: {
+          ...values,
+          eligible: values.eligible && data.data.confirmed,
+          age_qualified: values.eligible,
+        },
+      })
+      if (issued.error?.message === 'active_match')
+        fail('지금 매칭 중이야. 대화를 마친 뒤 운세를 다시 뽑아 줘.', 409)
+      if (issued.error?.message === 'profile_changed')
+        fail('이미 만든 운세가 있어. 새로고침해서 내 카드를 확인해 줘.', 409)
+      const res = json({ profileId: check(issued) })
       res.cookies.set('santa_session', key, {
         maxAge: 86400 * 30,
         httpOnly: true,
@@ -114,13 +120,19 @@ async function route(req: NextRequest) {
       ? (check(
           await db
             .from('profiles')
-            .select(fields + ',eligible,inbox_key')
+            .select(fields + ',eligible,inbox_key,age_qualified')
             .eq('session_hash', token)
             .maybeSingle(),
-        ) as (Mine & { inbox_key: string }) | null)
+        ) as (Mine & { inbox_key: string; age_qualified: boolean | null }) | null)
       : null
-    if (get && a === 'me')
-      return json(me ? { ...card(me), eligible: me.eligible, ai_result: me.ai_result } : null)
+    const mine = () =>
+      me && {
+        ...card(me),
+        eligible: me.eligible,
+        canConfirmAge: me.age_qualified === true,
+        ai_result: me.ai_result,
+      }
+    if (get && a === 'me') return json(mine())
     if (!me) fail('먼저 내 운세를 뽑아 줘.', 401)
     const self = me.id
     const target = async (id: string) => {
@@ -139,11 +151,41 @@ async function route(req: NextRequest) {
     }
     const budget = async () => limited('ai' + self, 15)
     if (a === 'profiles' && b) {
-      if (!c && get)
-        return json(
-          b === self ? { ...card(me), eligible: me.eligible, ai_result: me.ai_result } : await target(b),
-        )
+      if (!c && get) return json(b === self ? mine() : await target(b))
       if (b !== self) fail('내 카드만 바꿀 수 있어.', 403)
+      if (c === 'verify-age' && post) {
+        if (me.eligible) return json({ ok: true })
+        if (body?.confirmed !== true) fail('만 14세 이상인지 확인해 줘.')
+        if (!me.age_qualified) {
+          const parsed = createBody
+            .pick({ birthDate: true })
+            .extend({ confirmed: z.literal(true) })
+            .safeParse(body)
+          if (!parsed.success) fail('양력 생년월일과 만 14세 이상 동의를 확인해 줘.')
+          await limited('age:' + self, 10)
+          let values: ReturnType<typeof calculate>
+          try {
+            values = calculate({ ...parsed.data, nickname: me.nickname, birthHour: null, choice: 0 })
+          } catch {
+            fail('생년월일을 다시 확인해 줘.')
+          }
+          if (!values.eligible) fail('만 14세 이상만 참여할 수 있어.', 403)
+          if (values.animal !== me.animal || values.element !== me.element || values.yin !== me.yin)
+            fail('내 운세를 만든 생년월일과 띠·오행·음양이 달라. 날짜를 다시 확인해 줘.')
+        }
+        // 원래 카드와 공개 설정은 유지한다. 생년월일은 저장하지 않는다.
+        const updated = check(
+          await db
+            .from('profiles')
+            .update({ eligible: true, age_qualified: true })
+            .eq('id', self)
+            .eq('session_hash', token!)
+            .select('id')
+            .maybeSingle(),
+        )
+        if (!updated) fail('내 카드가 바뀌었어. 새로고침 후 다시 확인해 줘.', 409)
+        return json({ ok: true })
+      }
       if (c === 'generate' && post) {
         if (me.ai_result) return json(me.ai_result)
         await budget()
@@ -193,7 +235,9 @@ async function route(req: NextRequest) {
       try {
         const result = await db
           .from('signals')
-          .select('from_id,sender:profiles!signals_from_id_fkey(inbox_key),recipient:profiles!signals_to_id_fkey(inbox_key)')
+          .select(
+            'from_id,sender:profiles!signals_from_id_fkey(inbox_key),recipient:profiles!signals_to_id_fkey(inbox_key)',
+          )
           .eq('id', signalId)
           .or('from_id.eq.' + self + ',to_id.eq.' + self)
           .maybeSingle()

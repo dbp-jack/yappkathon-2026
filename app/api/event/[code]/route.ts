@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { pair, type Entry, type Profile } from '@/lib/domain'
-import { calculate, createBody, localCourse, localReading } from '@/lib/fortune'
+import { createBody, localCourse, localReading } from '@/lib/fortune'
 import type { EventChat, EventState } from '@/lib/event'
 
 export const runtime = 'nodejs'
@@ -23,9 +23,9 @@ const hostActions = z.discriminatedUnion('action', [
   z.object({ action: z.literal('restore'), token: z.string().regex(/^[0-9a-f]{64}$/) }),
 ])
 const memberActions = z.discriminatedUnion('action', [
-  createBody.pick({ nickname: true, birthDate: true }).extend({
-    action: z.literal('join'),
-    confirmed: z.literal(true),
+  createBody.pick({ nickname: true }).extend({
+    action: z.literal('joinProfile'),
+    profileId: z.uuid(),
   }),
   z.object({ action: z.enum(['invite', 'accept', 'cancel', 'decline']), target: z.uuid() }),
   z.object({
@@ -38,7 +38,12 @@ const memberActions = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('message'),
     matchId: z.uuid(),
-    body: z.string().trim().min(1).max(500).refine((s) => !s.includes('\u0000')),
+    body: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .refine((s) => !s.includes('\u0000')),
   }),
 ])
 
@@ -55,6 +60,9 @@ const errors: Record<string, [number, string, JoinField?]> = {
   time_up: [409, '이번 라운드의 투표 시간이 끝났어.'],
   wrong_phase: [409, '지금은 이 동작을 할 수 없어. 현재 단계를 확인해 줘.'],
   join_first: [403, '먼저 행사에 참가해 줘.'],
+  profile_needed: [401, '먼저 내 운세 카드를 만든 뒤 다시 들어와 줘.'],
+  profile_changed: [409, '운세 카드가 바뀌었어. 현재 카드를 확인하고 다시 참가해 줘.'],
+  age_required: [403, '만 14세 이상 확인 후 참가할 수 있어.', 'confirmed'],
   name_taken: [409, '이미 사용 중인 닉네임이야. 다른 이름을 골라 줘.', 'nickname'],
   no_target: [404, '이 방의 다른 참가자를 골라 줘.'],
   taken: [409, '이미 매칭된 사람이 있어. 다시 확인해 줘.'],
@@ -67,13 +75,6 @@ const errors: Record<string, [number, string, JoinField?]> = {
 
 function fail(message: string, status = 400, field?: JoinField): never {
   throw NextResponse.json({ error: message, field }, { status })
-}
-
-function invalidJoin(field: PropertyKey | undefined): never {
-  if (field === 'confirmed') fail('만 14세 이상인지 확인해 줘.', 400, 'confirmed')
-  if (field === 'birthDate')
-    fail('1900년부터 오늘까지 실제 양력 생년월일을 입력해 줘.', 400, 'birthDate')
-  fail('닉네임은 한글, 영문, 숫자, 띄어쓰기, 밑줄로 1~10자까지 가능해.', 400, 'nickname')
 }
 
 function cookie(req: NextRequest, name: string) {
@@ -99,7 +100,10 @@ function socketConfig(topic?: string) {
   if (!key.startsWith('sb_publishable_')) {
     try {
       const parts = key.split('.')
-      if (parts.length !== 3 || JSON.parse(Buffer.from(parts[1], 'base64url').toString()).role !== 'anon')
+      if (
+        parts.length !== 3 ||
+        JSON.parse(Buffer.from(parts[1], 'base64url').toString()).role !== 'anon'
+      )
         return
     } catch {
       return
@@ -116,6 +120,7 @@ type Snapshot = Omit<EventState, 'member' | 'realtime'> & {
     people: Card[]
     incoming: string[]
     sent: string[]
+    busyElsewhere?: boolean
     vote?: 0 | 1
     partnerVote?: 0 | 1
     match?: { id: string; other: Card; first: boolean }
@@ -123,7 +128,8 @@ type Snapshot = Omit<EventState, 'member' | 'realtime'> & {
 }
 
 function profile(card: Card): Profile {
-  const p = { ...card, is_seed: false, is_shared: true, allow_signal: true, headline: '' }
+  // 행사 안에서 보이는 카드일 뿐 일반 피드 공개·신호 동의를 의미하지 않는다.
+  const p = { ...card, is_seed: false, is_shared: false, allow_signal: false, headline: '' }
   p.headline = localReading(p).headline
   return p
 }
@@ -160,6 +166,17 @@ async function route(req: NextRequest) {
     const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
       auth: { persistSession: false, autoRefreshToken: false },
     })
+    if (code === 'ROOMS' && !post) {
+      const sessions: Record<string, string> = {}
+      for (const { name, value } of req.cookies.getAll()) {
+        const room = /^santa_event_([A-Z0-9]{8})$/.exec(name)
+        if (room && /^[0-9a-f]{64}$/.test(value)) sessions[room[1]] = sha(value)
+      }
+      if (!Object.keys(sessions).length) return NextResponse.json({ rooms: [] })
+      const { data, error } = await db.rpc('event_room_list', { p_sessions: sessions })
+      if (error) fail('참가한 방을 불러오지 못했어. 잠시 뒤 다시 확인해 줘.', 503)
+      return NextResponse.json({ rooms: data })
+    }
     if (code === 'CREATE' && post) {
       const token = secret()
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -200,25 +217,25 @@ async function route(req: NextRequest) {
         }
       } else {
         if (hostActions.safeParse(input).success) fail(errors.host_only[1], 403)
+        if (input?.action === 'join')
+          fail('행사 참가 방식이 바뀌었어. 새로고침 후 내 운세로 참가해 줘.', 409)
         const parsed = memberActions.safeParse(input)
         if (!parsed.success) {
-          if (input?.action === 'join') invalidJoin(parsed.error.issues[0]?.path[0])
+          if (input?.action === 'joinProfile') {
+            if (parsed.error.issues.some((issue) => issue.path[0] === 'nickname'))
+              fail('닉네임은 한글, 영문, 숫자, 띄어쓰기, 밑줄로 1~10자까지 가능해.', 400, 'nickname')
+            fail(errors.profile_changed[1], 409)
+          }
           fail('요청 내용을 확인해 줘.')
         }
         const command = parsed.data
         action = command.action
-        if (command.action === 'join') {
+        if (command.action === 'joinProfile') {
+          const token = cookie(req, 'santa_session')
+          if (!token) fail(errors.profile_needed[1], 401)
           if (command.nickname.replace(/\D/g, '').length >= 8)
             fail('닉네임에 연락처를 쓰지 말아 줘.', 400, 'nickname')
-          let v: ReturnType<typeof calculate>
-          try {
-            v = calculate({ ...command, birthHour: null, choice: 0 })
-          } catch {
-            invalidJoin('birthDate')
-          }
-          if (!v.eligible) fail('만 14세 이상만 행사에 참여할 수 있어.', 403, 'birthDate')
-          // 생년월일은 이 요청에서만 사용하고 DB에는 계산된 값만 전달한다.
-          data = { nickname: v.nickname, animal: v.animal, element: v.element, yin: v.yin, tarot: v.tarot }
+          data = { profileId: command.profileId, profileHash: sha(token), nickname: command.nickname }
           session ??= secret()
         } else {
           data = command
@@ -241,6 +258,7 @@ async function route(req: NextRequest) {
       p_data: data,
     })
     if (result.error) {
+      if (result.error.code === '23505') fail(errors.taken[1], 409)
       const known = errors[result.error.message]
       if (known) fail(known[1], known[0], known[2])
       fail('행사 소식을 불러오지 못했어. 잠시 후 다시 확인해 줘.', 503)
@@ -256,7 +274,10 @@ async function route(req: NextRequest) {
       }
     }
     if (action === 'backup' && issued)
-      return NextResponse.json({ code, token: issued }, { headers: { 'Cache-Control': 'private, no-store' } })
+      return NextResponse.json(
+        { code, token: issued },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      )
     if (action === 'restore' && issued)
       return issue(NextResponse.json({ code }), 'santa_host_' + code, issued)
     if (action === 'message' || action === 'chat')
@@ -266,7 +287,7 @@ async function route(req: NextRequest) {
       return NextResponse.json(summary)
     }
     const res = NextResponse.json(state(payload))
-    return action === 'join' && session ? issue(res, memberName, session) : res
+    return action === 'joinProfile' && session ? issue(res, memberName, session) : res
   } catch (error) {
     if (error instanceof Response) return error
     return NextResponse.json({ error: '행사 진행 중 연결이 끊겼어. 다시 시도해 줘.' }, { status: 500 })

@@ -12,12 +12,14 @@ import {
   type Signal,
   type Couple,
 } from '@/lib/domain'
+import type { JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art } from './Winter'
 import { Steps } from './Result'
 import type { Go } from './Story'
 
 export function Feed({
+  eventMatch,
   me,
   go,
   people,
@@ -25,6 +27,7 @@ export function Feed({
 }: {
   me: Mine
   go: Go
+  eventMatch?: JoinedRoom
   people: Entry[]
   active?: Signal
 }) {
@@ -41,13 +44,19 @@ export function Feed({
         </h1>
         <Art name="yappu-rudolph" />
       </div>
+      {eventMatch?.match && (
+        <button className="notice" onClick={() => go('/rooms')}>
+          <MessageCircle size={18} />
+          현장에서 {eventMatch.match.nickname} 님과 대화 중<ChevronRight size={17} />
+        </button>
+      )}
       {active && (
         <button className="notice" onClick={() => go('/rooms')}>
           <MessageCircle size={18} /> {active.other.nickname} 님과 대화 중 · 채팅방 열기{' '}
           <ChevronRight size={17} />
         </button>
       )}
-      {!me.is_shared && (
+      {!me.is_shared && !eventMatch && (
         <button className="notice" onClick={() => go('/result')}>
           <Mail size={20} /> 신호를 보내려면 내 결과를 공유해 줘.
           <ChevronRight size={18} />
@@ -90,6 +99,7 @@ export function Feed({
   )
 }
 export function Person({
+  eventMatch,
   me,
   go,
   detail,
@@ -101,6 +111,7 @@ export function Person({
 }: {
   me: Mine
   go: Go
+  eventMatch?: JoinedRoom
   detail: Detail
   active?: Signal
   demo?: boolean
@@ -153,7 +164,7 @@ export function Person({
         <button className="primary" onClick={() => go('/chat/' + s.id)}>
           둘만의 대화 열기 <ArrowRight />
         </button>
-      ) : active ? (
+      ) : active || eventMatch ? (
         <button className="primary" onClick={() => go('/rooms')}>
           이미 매칭한 사람이 있어 · 채팅방 열기
         </button>
@@ -183,6 +194,7 @@ export function Person({
   )
 }
 export function Inbox({
+  eventMatch,
   go,
   items,
   respond,
@@ -191,6 +203,7 @@ export function Inbox({
   demo,
 }: {
   go: Go
+  eventMatch?: JoinedRoom
   items: Signal[]
   respond: (s: Signal, ok: boolean) => void
   refresh: () => void
@@ -221,10 +234,19 @@ export function Inbox({
         <h1>나의 신호함</h1>
         <Art name="orange" />
       </div>
-      <button className={'room-link' + (active ? ' live' : '')} onClick={() => go('/rooms')}>
+      <button
+        className={'room-link' + (active || eventMatch ? ' live' : '')}
+        onClick={() => go('/rooms')}
+      >
         <MessageCircle size={20} />
-        <span>{active ? active.other.nickname + ' 님과 대화 중' : '나의 채팅방'}</span>채팅 관리{' '}
-        <ChevronRight size={16} />
+        <span>
+          {eventMatch?.match
+            ? '현장 대화 중'
+            : active
+              ? active.other.nickname + ' 님과 대화 중'
+              : '나의 채팅방'}
+        </span>
+        채팅 관리 <ChevronRight size={16} />
       </button>
       <div className="tabs">
         {['받은 신호', '보낸 신호', '종료'].map((t, i) => (
@@ -250,7 +272,7 @@ export function Inbox({
         <div className="empty">
           <Art name="laptop" />
           <h2>
-            {active
+            {active || eventMatch
               ? '지금은 한 사람에게 집중할 때'
               : tab === 0
                 ? '아직 받은 신호가 없어'
@@ -258,7 +280,11 @@ export function Inbox({
                   ? '기다리는 답장이 없어'
                   : '종료된 신호가 없어'}
           </h2>
-          {active ? (
+          {eventMatch ? (
+            <button className="secondary" onClick={() => go('/rooms')}>
+              현장 채팅방 보기
+            </button>
+          ) : active ? (
             <button className="secondary" onClick={() => go('/chat/' + active.id)}>
               대화 이어가기
             </button>
@@ -292,7 +318,11 @@ export function Inbox({
               <button disabled={busy} className="secondary" onClick={() => respond(s, false)}>
                 거절
               </button>
-              <button disabled={busy || !!active} className="primary" onClick={() => setPick(s.id)}>
+              <button
+                disabled={busy || !!active || !!eventMatch}
+                className="primary"
+                onClick={() => setPick(s.id)}
+              >
                 이 사람 선택
               </button>
             </div>

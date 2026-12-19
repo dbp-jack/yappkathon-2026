@@ -24,7 +24,9 @@ import {
 } from 'lucide-react'
 import { api, RequestError, useMailboxSocket } from '@/lib/client'
 import { dilemmas, type EventState, type EventSummary } from '@/lib/event'
-import { type Signal, titleOf, labels, elements, kstDate } from '@/lib/domain'
+import App from './App'
+import { checkBirthday, displayDate, suggestName } from './Story'
+import { type Signal, type Mine, titleOf, labels, elements } from '@/lib/domain'
 import { Art, Stars, Lights } from './Winter'
 import { Zodiac } from './Zodiac'
 import { Chat } from './Chat'
@@ -270,7 +272,7 @@ export function EventStart() {
         <h1>
           산타의 <em>궁합 게임</em>
         </h1>
-        <p>여기 모인 우리, 얼마나 잘 맞을까?</p>
+        <p>내 운세로 여기 모인 사람들과 궁합을 봐요</p>
         <Art name="yappu-letter" priority />
       </div>
       <div className="ev-pad ev-entry">
@@ -285,7 +287,7 @@ export function EventStart() {
             <QrCode size={20} />
             참가자
           </label>
-          <p>현장 QR을 찍거나 방 코드를 입력해 주세요.</p>
+          <p>QR을 찍거나 방 코드를 입력해 주세요. 내 운세가 있으면 바로 이어져요.</p>
           <div>
             <input
               id="room-code"
@@ -628,173 +630,145 @@ function Board(props: Controls & { refresh: () => void }) {
 
 type JoinField = 'nickname' | 'birthDate' | 'confirmed'
 
-function birthdayError(digits: string) {
-  if (!/^[0-9]{8}$/.test(digits)) return '생년월일을 숫자 8자리로 입력해 주세요.'
-  const date = digits.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
-  const parsed = new Date(date + 'T00:00:00Z')
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== date ||
-    date < '1900-01-01' ||
-    date > kstDate()
-  )
-    return '양력으로 실제 존재하는 날짜를 입력해 주세요.'
-  return ''
-}
-function Join({ act, busy }: Controls) {
-  const [nickname, name] = useState(''),
-    [digits, dob] = useState(''),
-    [confirmed, check] = useState(false)
-  const [problems, setProblems] = useState<Partial<Record<JoinField, string>>>({})
-  const nick = useRef<HTMLInputElement>(null),
-    date = useRef<HTMLInputElement>(null),
-    consent = useRef<HTMLInputElement>(null)
-  function problem(field: JoinField, msg: string) {
-    setProblems((current) => ({ ...current, [field]: msg }))
-  }
-  function suggest() {
-    const adjectives = ['포근한', '설레는', '빛나는', '용감한', '졸린', '행복한']
-    const nouns = ['루돌프', '눈송이', '트리', '산타', '별사탕', '귤', '코코아']
-    const sample = (v: string[]) => v[Math.floor(Math.random() * v.length)]
-    name(sample(adjectives) + sample(nouns) + String(Math.floor(100 + Math.random() * 900)))
-    problem('nickname', '')
-    date.current?.focus()
+function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
+  const [nickname, name] = useState(me.nickname)
+  const [birthday, date] = useState('')
+  const [eligible, verified] = useState(me.eligible)
+  const [consent, confirm] = useState(false)
+  const [checking, lock] = useState(false)
+  const [invalid, problem] = useState('')
+  const [ageError, ageIssue] = useState('')
+  const nick = useRef<HTMLInputElement>(null)
+  const waiting = busy || checking
+  function nickIssue(message: string) {
+    problem(message)
+    nick.current?.focus()
   }
   async function submit() {
-    const errors: Partial<Record<JoinField, string>> = {}
-    if (!nickname.trim()) errors.nickname = '닉네임을 적거나 추천받아 보세요.'
-    else if (
-      !/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_ ]{1,10}$/.test(nickname.trim()) ||
-      /\d{8}/.test(nickname.replace(/\s/g, ''))
-    )
-      errors.nickname = '한글, 영문, 숫자, 밑줄만 써 주세요. 연락처는 넣을 수 없어요.'
-    const birthday = birthdayError(digits)
-    if (birthday) errors.birthDate = birthday
-    if (!confirmed) errors.confirmed = '만 14세 이상인지 확인해 주세요.'
-    setProblems(errors)
-    const focus = (field: JoinField) =>
-      ({ nickname: nick, birthDate: date, confirmed: consent })[field].current?.focus()
-    const first = Object.keys(errors)[0] as JoinField | undefined
-    if (first) {
-      focus(first)
-      return
+    if (waiting) return
+    const alias = nickname.trim()
+    if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_ ]{1,10}$/.test(alias) || alias.replace(/\D/g, '').length >= 8)
+      return nickIssue('닉네임은 연락처 없이 한글, 영문, 숫자, 밑줄로 적어 주세요.')
+    if (!eligible) {
+      const error = me.canConfirmAge ? '' : checkBirthday(birthday, true)
+      if (error || !consent) return ageIssue(error || '만 14세 이상인지 확인해 주세요.')
+      lock(true)
+      try {
+        await api('profiles/' + me.id + '/verify-age', {
+          birthDate: me.canConfirmAge
+            ? undefined
+            : birthday.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
+          confirmed: true,
+        })
+        date('')
+        verified(true)
+      } catch (e) {
+        ageIssue(issue(e))
+        return
+      } finally {
+        lock(false)
+      }
     }
-    const birthDate = digits.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
-    await act('join', { nickname: nickname.trim(), birthDate, confirmed }, (field, msg) => {
-      problem(field, msg)
-      focus(field)
+    await act('joinProfile', { nickname: alias, profileId: me.id }, (field, msg) => {
+      if (field === 'nickname') nickIssue(msg)
+      else ageIssue(msg)
     })
   }
   return (
-    <div className="ev-pad">
-      <div className="ev-greet">
-        <div className="ev-kicker">WELCOME!</div>
-        <h1>
-          우리, 오늘
-          <br />
-          얼마나 잘 맞을까?
-        </h1>
-        <Art name="yappu-santa" priority />
+    <form
+      className="join-with-card form-card"
+      id="join-with-card"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <div className="join-title">
+        <UsersRound size={18} /> 현장 참여 <span>{s.code}</span>
       </div>
-      <form
-        className="ev-join form-card"
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        <div className="ev-field">
-          <div className="ev-field-title">
-            <label htmlFor="ev-name">닉네임</label>
-            <button type="button" onClick={suggest} disabled={busy}>
-              <Sparkles size={14} />
-              추천받기
-            </button>
-          </div>
-          <input
-            id="ev-name"
-            aria-invalid={!!problems.nickname}
-            aria-describedby="nick-error"
-            ref={nick}
-            required
-            autoComplete="nickname"
-            enterKeyHint="next"
-            value={nickname}
-            maxLength={10}
-            placeholder="이 방에서 부를 이름 · 최대 10자"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                date.current?.focus()
-              }
-            }}
-            onChange={(e) => {
-              name(e.target.value)
-              problem('nickname', '')
-            }}
-          />
-          <span id="nick-error" role="alert">
-            {problems.nickname}
-          </span>
-        </div>
-        <div className="ev-field">
-          <label htmlFor="ev-day">
-            생년월일 <small>양력</small>
-          </label>
-          <input
-            id="ev-day"
-            aria-invalid={!!problems.birthDate}
-            aria-describedby="dob-error"
-            ref={date}
-            required
-            autoComplete="bday"
-            inputMode="numeric"
-            enterKeyHint="done"
-            placeholder="예) 2000. 12. 25"
-            value={digits.replace(/^(\d{4})(\d{1,2})?(\d{1,2})?$/, (_, y, m, d) =>
-              [y, m, d].filter(Boolean).join('. '),
-            )}
-            onChange={(e) => {
-              const value = e.target.value.replace(/\D/g, '').slice(0, 8)
-              dob(value)
-              problem('birthDate', value.length === 8 ? birthdayError(value) : '')
-            }}
-          />
-          <span id="dob-error" role="alert">
-            {problems.birthDate}
-          </span>
-        </div>
-        <label className="consent">
-          <input
-            type="checkbox"
-            aria-invalid={!!problems.confirmed}
-            aria-describedby="age-error"
-            ref={consent}
-            required
-            checked={confirmed}
-            onChange={(e) => {
-              check(e.target.checked)
-              problem('confirmed', '')
-            }}
-          />
-          <span>
-            만 14세 이상이에요<small>필수</small>
-          </span>
-        </label>
-        <span id="age-error" role="alert">
-          {problems.confirmed}
-        </span>
-        <p className="ev-privacy">
-          <LockKeyhole size={15} />
-          생년월일은 궁합 계산 후 저장하지 않아요. 같은 방에서는 닉네임과 띠, 궁합이 보여요.
-        </p>
-        <button className="primary" disabled={busy}>
-          {busy ? '입장하는 중…' : '이 방에 입장하기'}
-          <ArrowRight size={18} />
+      <div className="nick-row">
+        <label htmlFor="room-alias">이 방에서 쓸 닉네임</label>
+        <button
+          type="button"
+          disabled={waiting}
+          onClick={() => {
+            name(suggestName())
+            problem('')
+          }}
+        >
+          <Sparkles size={14} />
+          추천받기
         </button>
-      </form>
-    </div>
+      </div>
+      <input
+        ref={nick}
+        id="room-alias"
+        value={nickname}
+        maxLength={10}
+        autoComplete="off"
+        required
+        aria-invalid={!!invalid}
+        aria-describedby="alias-error"
+        disabled={checking}
+        onChange={(e) => {
+          name(e.target.value)
+          problem('')
+        }}
+      />
+      <span id="alias-error" role="alert" className="form-error">
+        {invalid}
+      </span>
+      {!eligible && (
+        <>
+          {!me.canConfirmAge && (
+            <>
+              <p className="entry-note">
+                아직 나이를 확인하지 않은 운세예요. 생년월일을 저장하지 않아 한 번만 다시 확인해요.
+              </p>
+              <label>
+                생년월일 <small>양력 8자리</small>
+                <input
+                  inputMode="numeric"
+                  autoComplete="bday"
+                  value={displayDate(birthday)}
+                  placeholder="예) 2000. 12. 25"
+                  required
+                  onChange={(e) => {
+                    date(e.target.value.replace(/\D/g, '').slice(0, 8))
+                    ageIssue('')
+                  }}
+                />
+              </label>
+            </>
+          )}
+          <label className="consent">
+            <input
+              type="checkbox"
+              required
+              checked={consent}
+              onChange={(e) => {
+                confirm(e.target.checked)
+                ageIssue('')
+              }}
+            />
+            <span>만 14세 이상이에요</span>
+          </label>
+        </>
+      )}
+      {ageError && (
+        <p className="form-error" role="alert">
+          {ageError}
+        </p>
+      )}
+      <p className="ev-privacy">
+        <LockKeyhole size={15} />이 방에서 닉네임과 띠, 궁합이 보여요. 공개 피드 설정은 그대로 유지돼요.
+      </p>
+      <button type="submit" className="primary" disabled={waiting}>
+        {waiting ? '확인 중…' : '이 운세로 방 입장하기'}
+        <ArrowRight size={18} />
+      </button>
+    </form>
   )
 }
 
@@ -805,7 +779,7 @@ function Candidates({ m, act, busy }: { m: Member; act: Action; busy: boolean })
   return (
     <section className="ev-candidates">
       <h2>{m.incoming.length ? '내게 온 신호 ' + m.incoming.length + '개' : '나와 잘 맞는 사람'}</h2>
-      <p>궁합이 높은 순서예요. 한 사람을 수락하면 다른 신호는 정리돼요.</p>
+      <p>궁합이 높은 순서예요. 한 사람을 수락하면 피드와 다른 방의 대기 신호도 정리돼요.</p>
       {!people.length && (
         <div className="ev-empty">
           <Art name="laptop" />
@@ -888,7 +862,14 @@ function Player(props: Controls & { online: boolean; refresh: () => void }) {
   const { state: s, act, busy, refresh, online } = props
   const m = s.member!,
     match = m.match
-  const [screen, open] = useState<'game' | 'chat' | 'course'>('game')
+  const [screen, open] = useState<'game' | 'chat' | 'course'>(() => {
+    if (!match || typeof window === 'undefined') return 'game'
+    return location.hash === '#chat' ? 'chat' : location.hash === '#course' ? 'course' : 'game'
+  })
+  useEffect(() => {
+    if (location.hash === '#chat' || location.hash === '#course')
+      history.replaceState(history.state, '', location.pathname)
+  }, [])
   const [chatTick, advance] = useState(0)
   const updateChat = useCallback(() => advance((n) => n + 1), [])
   const chatOnline = useMailboxSocket(
@@ -942,7 +923,11 @@ function Player(props: Controls & { online: boolean; refresh: () => void }) {
         online={chatOnline}
         refresh={refresh}
         revision={chatTick}
-        go={(target) => open(target.startsWith('/match/') ? 'course' : 'game')}
+        go={(target) =>
+          target === '/rooms'
+            ? location.assign('/rooms')
+            : open(target.startsWith('/match/') ? 'course' : 'game')
+        }
         leave={() => act('leave', { matchId: match.id })}
       />
     )
@@ -1010,9 +995,31 @@ function Player(props: Controls & { online: boolean; refresh: () => void }) {
         ) : (
           <>
             {game && <Round {...props} />}
-            {match ? <Together m={m} open={open} /> : <Candidates m={m} busy={busy} act={act} />}
+            {match ? (
+              <Together m={m} open={open} />
+            ) : m.busyElsewhere ? (
+              <a href="/rooms" className="join-bridge">
+                <MessageCircle size={20} />
+                <span>
+                  <b>이미 대화 중인 짝이 있어요</b>
+                  <small>매칭은 한 번에 한 명만 가능해요. 투표는 함께할 수 있어요.</small>
+                </span>
+                <ChevronRight size={18} />
+              </a>
+            ) : (
+              <Candidates m={m} busy={busy} act={act} />
+            )}
           </>
         )}
+        <nav className="event-links" aria-label="나의 산타">
+          <a href="/result">
+            <Heart size={16} />내 운세
+          </a>
+          <a href="/rooms">
+            <MessageCircle size={16} />
+            나의 채팅방
+          </a>
+        </nav>
       </div>
     </>
   )
@@ -1211,13 +1218,13 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
           <br />
           이전 대화는 다시 열 수 없고 연락처는 공유되지 않아요.
         </p>
-        <a className="primary" href={host ? '/event' : '/'}>
+        <a className="primary" href={host ? '/event' : '/result'}>
           {host ? '이벤트 시작 화면' : '내 신년운세 보기'}
         </a>
       </main>
     )
   return (
-    <main className={'ev ' + (host ? 'ev-host' : 'ev-mobile')}>
+    <div className={'ev ' + (host ? 'ev-host' : 'ev-mobile')}>
       {host && state.host ? (
         <>
           <div className="ev-top">
@@ -1230,13 +1237,10 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
           <Board key={state.phase + state.round} {...controls} refresh={refresh} />
         </>
       ) : !state.member ? (
-        <>
-          <div className="ev-top">
-            <Mark />
-            <span>ROOM · {code}</span>
-          </div>
-          <Join {...controls} />
-        </>
+        <App
+          eventCode={code}
+          renderJoin={(profile) => <Join key={profile.id} {...controls} me={profile} />}
+        />
       ) : (
         <Player {...controls} online={online} refresh={refresh} />
       )}
@@ -1253,6 +1257,6 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
           <X size={15} />
         </button>
       )}
-    </main>
+    </div>
   )
 }

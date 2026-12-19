@@ -14,6 +14,7 @@ export type EventState = {
   realtime?: Letters['realtime']
   host?: boolean
   member?: {
+    busyElsewhere?: boolean
     me: Profile
     people: Entry[]
     incoming: string[]
@@ -27,6 +28,11 @@ export type EventState = {
 export type EventSummary = Omit<EventState, 'member' | 'host' | 'realtime'> & {
   partial: true
   member?: Pick<NonNullable<EventState['member']>, 'vote' | 'partnerVote'>
+}
+export type JoinedRoom = {
+  code: string
+  phase: Exclude<EventState['phase'], 'ended'>
+  match?: { id: string; nickname: string; animal: number }
 }
 export type EventChat = { messages: ChatMessage[] }
 export const dilemmas = [

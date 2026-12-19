@@ -71,7 +71,7 @@ export type Profile = {
   allow_signal: boolean
   headline: string
 }
-export type Mine = Profile & { eligible: boolean; ai_result: Reading | null }
+export type Mine = Profile & { eligible: boolean; canConfirmAge?: boolean; ai_result: Reading | null }
 export type Pair = { score: number; relation: Relation }
 export type Entry = Profile & Pair
 export type Signal = {

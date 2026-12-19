@@ -9,6 +9,8 @@ import {
   Mail,
   MoonStar,
   Sparkle,
+  Sparkles,
+  MessageCircle,
   Star,
   Sun,
   WandSparkles,
@@ -19,13 +21,24 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { cards, kstDate, type Mine } from '@/lib/domain'
+import type { JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art, Lights, Snow, Stars } from './Winter'
 export type Go = (path: string, replace?: boolean) => void
 export type Draft = { nickname: string; birthDate: string; birthHour: number | null; confirmed: boolean }
 export const sigils = [Star, Sun, Orbit, Heart, Scale, Globe, WandSparkles]
 
-export function Landing({ me, go }: { me: Mine | null; go: Go }) {
+export function Landing({
+  me,
+  go,
+  room,
+  ready,
+}: {
+  me: Mine | null
+  go: Go
+  room?: JoinedRoom
+  ready: boolean
+}) {
   const [page, setPage] = useState(0)
   const story = [
     [
@@ -66,22 +79,33 @@ export function Landing({ me, go }: { me: Mine | null; go: Go }) {
           </div>
         </div>
         <div className="intro">
-          <p>산타가 준비한 <strong>두 가지 크리스마스 선물</strong></p>
+          <p>
+            <strong>나의 운세</strong>로 시작하는 크리스마스 인연
+          </p>
           <div className="landing-actions">
-            <button className="primary" onClick={() => go(me ? '/result' : '/input')}>
+            <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
               <Mail size={20} />
-              혼자 운세 보기
+              {me ? '내 운세와 인연 보기' : '운세 뽑고 인연 찾기'}
               <ArrowRight size={19} />
             </button>
-            <a className="primary" href="/event">
+            <a className="primary" href={room ? '/event/' + room.code : '/event'}>
               <QrCode size={20} />
-              함께 게임하기
+              {room ? '현장 게임 이어하기' : '현장 궁합 게임 입장'}
               <ArrowRight size={19} />
             </a>
           </div>
-          {me ? (
-            <button className="text-button" onClick={() => go('/input')}>
-              다른 운세 뽑기
+          {me || room ? (
+            <button
+              className="text-button"
+              onClick={() => go(me?.eligible || room ? '/rooms' : '/input')}
+            >
+              {me?.eligible || room ? (
+                <>
+                  <MessageCircle size={15} /> 나의 채팅방
+                </>
+              ) : (
+                '다른 운세 뽑기'
+              )}
             </button>
           ) : (
             <small>
@@ -126,7 +150,7 @@ export function Landing({ me, go }: { me: Mine | null; go: Go }) {
           <h3>{story[page][0]}</h3>
           <p>{story[page][1]}</p>
         </motion.div>
-        <button className="primary" onClick={() => go(me ? '/result' : '/input')}>
+        <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
           <Gift size={20} />
           {me ? '내 편지 보기' : '운세 뽑으러 가기'}
         </button>
@@ -135,32 +159,78 @@ export function Landing({ me, go }: { me: Mine | null; go: Go }) {
     </div>
   )
 }
-export function Input({ start, me }: { start: (d: Draft) => void; me: Mine | null }) {
-  const [nick, setNick] = useState(''),
-    [date, setDate] = useState(''),
-    [hour, setHour] = useState(''),
-    [check, setCheck] = useState(false),
+export function suggestName() {
+  const pick = (words: string[]) => words[Math.floor(Math.random() * words.length)]
+  return (
+    pick(['포근한', '설레는', '빛나는', '용감한', '졸린', '행복한']) +
+    pick(['루돌프', '눈송이', '트리', '산타', '별사탕', '귤', '코코아']) +
+    Math.floor(100 + Math.random() * 900)
+  )
+}
+
+export function checkBirthday(date: string, adult: boolean) {
+  const birth = date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6, 8)
+  const v = new Date(birth + 'T00:00:00Z')
+  const now = kstDate()
+  if (
+    date.length !== 8 ||
+    birth < '1900-01-01' ||
+    birth > now ||
+    isNaN(v.getTime()) ||
+    v.toISOString().slice(0, 10) !== birth
+  )
+    return '양력 생년월일 8자리를 확인해 줘.'
+  if (adult && birth > String(Number(now.slice(0, 4)) - 14) + now.slice(4))
+    return '매칭과 현장 참여는 만 14세부터 가능해.'
+  return ''
+}
+export function displayDate(value: string) {
+  return value.replace(/^(\d{4})(\d{1,2})?(\d{1,2})?$/, (_, y, m, d) =>
+    [y, m, d].filter(Boolean).join('. '),
+  )
+}
+export function Input({
+  start,
+  me,
+  room,
+  initial,
+}: {
+  start: (d: Draft) => void
+  me: Mine | null
+  room?: string
+  initial?: Draft | null
+}) {
+  const [nick, setNick] = useState(initial?.nickname ?? ''),
+    [date, setDate] = useState(initial?.birthDate.replace(/-/g, '') ?? ''),
+    [hour, setHour] = useState(initial?.birthHour?.toString() ?? ''),
+    [check, setCheck] = useState(initial?.confirmed ?? false),
+    [field, setField] = useState(''),
     [error, err] = useState('')
   const birth = date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6, 8)
   return (
     <form
       className="inner input-page"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_ ]{1,10}$/.test(nick.trim()))
-          return err('닉네임은 한글, 영문, 숫자, 띄어쓰기, 밑줄만 가능해.')
-        const v = new Date(birth + 'T00:00:00Z')
         if (
-          date.length !== 8 ||
-          birth < '1900-01-01' ||
-          birth > kstDate() ||
-          isNaN(v.getTime()) ||
-          v.toISOString().slice(0, 10) !== birth
-        )
-          return err('양력 생년월일 8자리를 확인해 줘.')
-        const now = kstDate()
-        if (check && birth > String(Number(now.slice(0, 4)) - 14) + now.slice(4))
-          return err('만 14세가 되기 전에는 체크를 해제하고 개인 운세만 볼 수 있어.')
+          !/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_ ]{1,10}$/.test(nick.trim()) ||
+          nick.replace(/\D/g, '').length >= 8
+        ) {
+          document.getElementById('ev-name')?.focus()
+          setField('name')
+          return err('한글, 영문, 숫자, 밑줄만 쓸 수 있어. 연락처는 넣지 말아 줘.')
+        }
+        const issue = checkBirthday(date, !!room || check)
+        if (issue) {
+          document.getElementById('ev-day')?.focus()
+          setField('date')
+          return err(issue)
+        }
+        if (room && !check) {
+          setField('age')
+          return err('현장에 참여하려면 만 14세 이상인지 확인해 줘.')
+        }
         start({
           nickname: nick.trim(),
           birthDate: birth,
@@ -178,30 +248,61 @@ export function Input({ start, me }: { start: (d: Draft) => void; me: Mine | nul
         </h1>
         <Art priority name="yappu-santa" />
       </div>
-      <div className="form-card">
-        <label>
-          닉네임 <small>{nick.length} / 10</small>
-          <input
-            maxLength={10}
-            required
-            value={nick}
-            onChange={(e) => setNick(e.target.value)}
-            placeholder="산타가 불러 줄 이름"
-            autoComplete="off"
-          />
-        </label>
-        <label>
+      {room && (
+        <p className="entry-note">
+          타로 한 장을 뽑고 내 운세로 이 방에 참여해요. 공개 피드에는 올라가지 않아요.
+        </p>
+      )}
+      <div
+        className="form-card"
+        onChange={() => {
+          setField('')
+          err('')
+        }}
+      >
+        <div className="nick-row">
+          <label htmlFor="ev-name">닉네임</label>
+          <button
+            type="button"
+            onClick={() => {
+              setNick(suggestName())
+              if (field === 'name') err('')
+            }}
+          >
+            <Sparkles size={14} />
+            추천받기
+          </button>
+        </div>
+        <input
+          id="ev-name"
+          aria-invalid={field === 'name' && !!error}
+          aria-describedby="nick-error"
+          maxLength={10}
+          required
+          value={nick}
+          onChange={(e) => setNick(e.target.value)}
+          placeholder="산타가 불러 줄 이름"
+          autoComplete="nickname"
+        />
+        <span className="form-error" id="nick-error" role="alert">
+          {field === 'name' && error}
+        </span>
+        <label className="birthday-label">
           생년월일 <small>양력 기준</small>
           <input
+            id="ev-day"
             inputMode="numeric"
-            autoComplete="off"
+            aria-invalid={field === 'date'}
+            aria-describedby="dob-error"
+            autoComplete="bday"
             required
             placeholder="예) 2000. 12. 25"
-            value={date.replace(/^(\d{4})(\d{1,2})?(\d{1,2})?$/, (_, y, m, d) =>
-              [y, m, d].filter(Boolean).join('. '),
-            )}
+            value={displayDate(date)}
             onChange={(e) => setDate(e.target.value.replace(/\D/g, '').slice(0, 8))}
           />
+          <span className="form-error" id="dob-error" role="alert">
+            {field === 'date' && error}
+          </span>
         </label>
         <label>
           태어난 시간 <small>선택</small>
@@ -215,24 +316,33 @@ export function Input({ start, me }: { start: (d: Draft) => void; me: Mine | nul
           </select>
         </label>
         <label className="consent">
-          <input type="checkbox" checked={check} onChange={(e) => setCheck(e.target.checked)} />
+          <input
+            type="checkbox"
+            aria-invalid={field === 'age'}
+            aria-describedby="age-error"
+            required={!!room}
+            checked={check}
+            onChange={(e) => setCheck(e.target.checked)}
+          />
           <span>
-            만 14세 이상이에요 <small>선택</small>
-            <span>체크하면 피드 공유와 신호 보내기를 이용할 수 있어요.</span>
+            만 14세 이상이에요 <small>{room ? '필수' : '선택'}</small>
+            <span>
+              {room
+                ? '입장할 때 이 방에서 쓸 이름을 확인해요.'
+                : '체크하면 같은 운세로 인연을 찾거나 현장 게임에 참여할 수 있어요.'}
+            </span>
           </span>
         </label>
+        <span className="form-error" id="age-error" role="alert">
+          {field === 'age' && error}
+        </span>
       </div>
       <div className="fine">
         <LockKeyhole size={14} /> 생년월일과 시간은 계산 후 저장하지 않아요.
-        <br />
-        띠는 음력 설 기준이며, 시간 미입력 시 정오로 계산해요.
+        <br />만 14세 이상 여부만 확인해요. 시간 미입력 시 정오로 계산해요.
       </div>
       {me && <p className="warn">새 카드를 뽑으면 기존 결과와 주고받은 신호가 사라져요.</p>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+
       <button className="primary">
         타로 카드 뽑으러 가기 <ArrowRight size={19} />
       </button>

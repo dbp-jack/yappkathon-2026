@@ -562,6 +562,100 @@ select:focus {
   border-color: #118466;
   box-shadow: 0 0 0 3px #def2e7;
 }
+.entry-code {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fir);
+  letter-spacing: .02em;
+}
+.night header .entry-code {
+  color: #fff0bc;
+}
+.entry-note {
+  background: #e6f3e9;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  font-weight: 580;
+  color: var(--fir);
+  border-radius: 15px;
+  margin: 0 0 16px;
+}
+.nick-row, .nick-row button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.nick-row {
+  justify-content: space-between;
+}
+.form-card .nick-row label {
+  margin: 0;
+}
+.nick-row button {
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 11px;
+  color: #0c6148;
+  background: #e7f3eb;
+}
+.birthday-label {
+  margin-top: 18px;
+}
+.form-card input[aria-invalid="true"] {
+  outline: 2px solid #be2537;
+  outline-offset: 1px;
+}
+.form-error:not(:empty) {
+  display: block;
+  color: #ab1730;
+  font-weight: 620;
+  margin: 9px 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.join-bridge {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid #c3e0d0;
+  border-radius: 17px;
+  background: #e7f4ec;
+  margin: 18px 0;
+  text-decoration: none;
+  padding: 16px 14px;
+  color: var(--fir);
+}
+.join-bridge span {
+  flex: 1;
+}
+.join-bridge b {
+  font-size: 16px;
+}
+.join-bridge small {
+  display: block;
+  font-size: 13px;
+  color: #3a6758;
+  line-height: 1.4;
+  margin-top: 4px;
+}
+.live-room a {
+  text-decoration: none;
+}
+.live-room .participant {
+  color: var(--ink);
+}
+@media(max-width: 365px) {
+  .entry-code {font-size: 11px;}
+  .landing-actions .primary { font-size:16px; }
+  .intro .primary svg:last-child {right:12px;}
+  .join-bridge {gap:8px;padding:13px 11px;}
+  .join-bridge b {font-size:15px;}
+  .wordmark { font-size: 22px; }
+  header { padding:0 8px; }
+  header button { min-width:34px; }
+}
 .form-card label.consent {
   display: flex;
   align-items: flex-start;

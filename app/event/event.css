@@ -366,9 +366,7 @@
 .ev-tools,
 .ev-backup button:not(.primary, .text-button),
 .ev-restore,
-.ev-host-entry h2,
-.ev-field-title,
-.ev-field-title button {
+.ev-host-entry h2 {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -461,38 +459,6 @@
 }
 .ev-entry > .text-button {
   margin-top: 0;
-}
-.ev-field {
-  margin-bottom: 16px;
-}
-.ev-join .ev-field label {
-  margin: 0;
-}
-.ev-field-title {
-  justify-content: space-between;
-}
-.ev-field-title button {
-  padding: 5px 9px;
-  background: #e7f3eb;
-  color: #106148;
-  font-size: 13px;
-  border-radius: 10px;
-  font-weight: 650;
-}
-.ev-join input[aria-invalid='true'] {
-  outline: 2px solid #be2537;
-  outline-offset: 1px;
-}
-.ev-join [role='alert']:not(:empty) {
-  display: block;
-  font-size: 13px;
-  font-weight: 630;
-  color: #b21f32;
-  margin: 8px 0 13px;
-  line-height: 1.45;
-}
-.ev-join .consent {
-  margin-bottom: 10px;
 }
 .ev-clock {
   background: #125a48;
@@ -673,23 +639,99 @@
   color: #ffdf90;
 }
 
-.ev-greet {
-  position: relative;
-  margin: 10px auto 28px;
+.ev-mobile > .app {
+  box-shadow: none;
 }
-.ev-greet h1 {
+.ev .app .inner {
+  padding: 14px 16px 28px;
+}
+.ev .app .fortune-card {
+  padding: 17px 14px 15px;
+}
+.ev .app .fortune-card > svg {
+  width: clamp(85px, 13svh, 120px);
+  height: auto;
+}
+.ev .app .fortune-card h1 {
+  font-size: 26px;
+}
+.ev .app .fortune-card small {
   margin-top: 10px;
-  font-size: clamp(28px, 7.6vw, 36px);
 }
-.ev-greet img {
-  position: absolute;
-  right: -5px;
-  bottom: -7px;
-  width: 29%;
-  transform: rotate(7deg);
+.ev .app .fortune-card .pills {
+  margin: 8px 0 12px;
 }
-.ev-join .primary {
-  margin: 20px 0 4px;
+.ev .app .head-copy {
+  padding: 3px 0 17px;
+}
+.ev .app .head-copy h1 {
+  font-size: clamp(27px, 8vw, 32px);
+  margin-top: 8px;
+}
+.ev .input-page .entry-note {
+  padding: 10px 13px;
+  margin-bottom: 12px;
+}
+.ev .input-page .form-card {
+  padding: 14px 16px 3px;
+}
+.ev .input-page .form-card > label {
+  margin: 14px 0 12px;
+}
+.ev .input-page .fine {
+  margin: 12px 0;
+}
+.ev .app .form-card input:not([type='checkbox']),
+.ev .app select {
+  height: 46px;
+  margin-top: 6px;
+}
+.join-with-card {
+  padding: 14px 16px 17px;
+  margin: 14px auto;
+  border-color: #c4ddd0;
+  scroll-margin-top: 74px;
+}
+.join-title,
+.event-links,
+.event-links a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.join-title {
+  color: var(--fir);
+  font-weight: 780;
+  font-size: 16px;
+  padding-bottom: 9px;
+  border-bottom: 1px dashed #c5daca;
+  margin-bottom: 7px;
+}
+.join-title span {
+  margin-left: auto;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+.join-with-card .primary {
+  min-height: 50px;
+  font-size: 16px;
+}
+.join-with-card .entry-note,
+.join-with-card .ev-privacy {
+  margin: 12px 0;
+}
+.event-links {
+  justify-content: center;
+  border-top: 1px dashed #c5daca;
+  margin-top: 25px;
+  padding-top: 8px;
+}
+.event-links a {
+  min-height: 44px;
+  color: var(--fir);
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 700;
 }
 .ev-privacy {
   color: #5a776b;
@@ -980,9 +1022,6 @@
 @media (max-width: 365px) {
   .ev-pad {
     padding: 20px 14px;
-  }
-  .ev-greet h1 {
-    font-size: 25px;
   }
   .ev-identity > svg {
     width: 54px;

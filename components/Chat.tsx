@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   ChevronLeft,
+  Gamepad2,
+  RefreshCw,
   ChevronRight,
   LogOut,
   MapPin,
@@ -12,6 +14,7 @@ import {
 import { api, RequestError } from '@/lib/client'
 import type { ChatMessage, Couple, Signal } from '@/lib/domain'
 import type { Go } from './Story'
+import type { JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art } from './Winter'
 
@@ -27,7 +30,7 @@ export function Confirm({
   confirm,
   busy,
 }: {
-  room: Signal
+  room: { other: { nickname: string; animal: number } }
   leave?: boolean
   close: () => void
   confirm: () => void
@@ -75,13 +78,23 @@ export function Confirm({
 
 export function Rooms({
   items,
+  events,
+  eligible,
+  listError,
+  retry,
   go,
   demo,
   leave,
+  leaveEvent,
   busy,
   reset,
 }: {
   items: Signal[]
+  events: JoinedRoom[]
+  eligible: boolean
+  listError: boolean
+  retry: () => void
+  leaveEvent: (code: string, id: string) => void
   go: Go
   demo: boolean
   leave: (s: Signal) => void
@@ -91,6 +104,10 @@ export function Rooms({
   const open = items.find((s) => s.status === 'ACCEPTED')
   const closed = items.filter((s) => s.status === 'CLOSED')
   const [exit, setExit] = useState(false)
+  const [leaving, setLeaving] = useState<string>()
+  const pendingRooms = events.filter((r) => !r.match)
+  const live = events.filter((r) => r.match)
+  const status = { lobby: '입장 대기', matching: '궁합 매칭', game: '투표 중', result: '결과 공개' }
   return (
     <main className="inner rooms">
       <div className="head-copy">
@@ -98,10 +115,63 @@ export function Rooms({
         <h1>나의 채팅방</h1>
         <Art name="yappu-letter" />
       </div>
+      {listError && (
+        <button className="notice" onClick={retry}>
+          일부 방을 불러오지 못했어요. 다시 불러오기 <RefreshCw size={18} />
+        </button>
+      )}
+      {live.map(
+        ({ code, match }) =>
+          match && (
+            <section className="room-preview live-room" key={code}>
+              <small>
+                <i />
+                현장 · {code}
+              </small>
+              <a className="participant" href={'/event/' + code + '#chat'}>
+                <Zodiac animal={match.animal} size={72} />
+                <span>
+                  <strong>{match.nickname}</strong>
+                  <span>행사가 끝나면 대화도 종료돼요.</span>
+                </span>
+                <ChevronRight size={19} />
+              </a>
+              <a className="primary" href={'/event/' + code + '#chat'}>
+                <MessageCircle size={18} /> 대화 이어가기
+              </a>
+              <div className="room-options">
+                <button onClick={() => location.assign('/event/' + code)}>
+                  <Gamepad2 size={16} />
+                  게임
+                </button>
+                <button onClick={() => location.assign('/event/' + code + '#course')}>
+                  <MapPin size={15} />
+                  코스
+                </button>
+                <button onClick={() => setLeaving(match.id)}>
+                  <LogOut size={15} />
+                  나가기
+                </button>
+              </div>
+              {leaving === match.id && (
+                <Confirm
+                  room={{ other: match }}
+                  leave
+                  busy={busy}
+                  close={() => setLeaving(undefined)}
+                  confirm={() => {
+                    setLeaving(undefined)
+                    leaveEvent(code, match.id)
+                  }}
+                />
+              )}
+            </section>
+          ),
+      )}
       {open ? (
         <section className="room-preview">
           <small>
-            <i /> 대화 중
+            <i /> {demo ? '체험' : '인연 피드'} · 대화 중
           </small>
           <button className="participant" onClick={() => go('/chat/' + open.id)}>
             <Zodiac animal={open.other.animal} size={72} />
@@ -135,25 +205,39 @@ export function Rooms({
           )}
         </section>
       ) : (
-        <div className="room-empty">
-          <Art name="laptop" />
-          <h2>{closed.length ? '대화가 끝났어' : '아직 열린 채팅방이 없어'}</h2>
-          <p>
-            {closed.length
-              ? '이제 새로운 인연을 만날 수 있어.'
-              : '한 사람과 매칭되면 둘만의 대화가 시작돼.'}
-          </p>
-          {demo && closed.length ? (
-            <button className="primary" onClick={reset}>
-              다시 체험하기
-            </button>
-          ) : (
-            <button className="primary" onClick={() => go('/inbox')}>
-              받은 신호 보기
-            </button>
-          )}
-        </div>
+        !live.length &&
+        !pendingRooms.length &&
+        !listError && (
+          <div className="room-empty">
+            <Art name="laptop" />
+            <h2>{closed.length ? '대화가 끝났어' : '아직 열린 채팅방이 없어'}</h2>
+            <p>
+              {closed.length
+                ? '이제 새로운 인연을 만날 수 있어.'
+                : '한 사람과 매칭되면 둘만의 대화가 시작돼.'}
+            </p>
+            {demo && closed.length ? (
+              <button className="primary" onClick={reset}>
+                다시 체험하기
+              </button>
+            ) : (
+              <button className="primary" onClick={() => go(eligible ? '/inbox' : '/')}>
+                {eligible ? '받은 신호 보기' : '처음으로'}
+              </button>
+            )}
+          </div>
+        )
       )}
+      {pendingRooms.map((room) => (
+        <a key={room.code} className="join-bridge" href={'/event/' + room.code}>
+          <Gamepad2 size={23} />
+          <span>
+            <b>현장 게임 · {room.code}</b>
+            <small>{status[room.phase]} · 방으로 돌아가기</small>
+          </span>
+          <ChevronRight size={18} />
+        </a>
+      ))}
       {!!closed.length && (
         <section className="past">
           <h3>종료한 대화</h3>
@@ -166,9 +250,11 @@ export function Rooms({
           ))}
         </section>
       )}
-      <button className="text-button" onClick={() => go('/inbox')}>
-        신호함으로
-      </button>
+      {eligible && (
+        <button className="text-button" onClick={() => go('/inbox')}>
+          피드 신호함으로
+        </button>
+      )}
     </main>
   )
 }
@@ -291,7 +377,7 @@ export function Chat({
   return (
     <main className="chat">
       <div className="chat-head">
-        <button aria-label={eventCode ? '이벤트로' : '채팅방 목록'} onClick={() => go('/rooms')}>
+        <button aria-label="채팅방 목록" onClick={() => go('/rooms')}>
           <ChevronLeft />
         </button>
         <Zodiac animal={room.other.animal} size={43} />
@@ -307,7 +393,7 @@ export function Chat({
         </button>
       </div>
       {eventPrompt && (
-        <button className="ev-back-game" onClick={() => go('/rooms')}>
+        <button className="ev-back-game" onClick={() => go('/event')}>
           {eventPrompt}
           <ChevronRight size={17} />
         </button>

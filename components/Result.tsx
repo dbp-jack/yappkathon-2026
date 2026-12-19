@@ -9,9 +9,11 @@ import {
   MailOpen,
   MapPin,
   Share2,
+  QrCode,
   X,
 } from 'lucide-react'
 import { cards, elemental, elements, titleOf, type Mine, type Step } from '@/lib/domain'
+import type { JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art } from './Winter'
 import { sigils, type Go } from './Story'
@@ -59,7 +61,11 @@ export function Result({
   share,
   busy,
   notify,
+  entry,
+  room,
 }: {
+  entry?: React.ReactNode
+  room?: JoinedRoom
   me: Mine
   go: Go
   share: (isShared: boolean, allowSignal: boolean) => Promise<boolean>
@@ -123,6 +129,20 @@ export function Result({
         <p>{r.prediction}</p>
         <small>2026 CHRISTMAS &nbsp; ✦ &nbsp; HAPPY NEW YEAR</small>
       </div>
+      {entry ?? (
+        <a className="join-bridge" href={room ? '/event/' + room.code : '/event'}>
+          <QrCode size={23} />
+          <span>
+            <b>{room ? '현장 게임으로 돌아가기' : '이 운세로 현장 게임 참여하기'}</b>
+            <small>
+              {room
+                ? room.code + ' · ' + (room.match ? '짝과 대화하기' : '참여 중인 방')
+                : 'QR이나 방 코드로 함께 있는 사람과 궁합 보기'}
+            </small>
+          </span>
+          <ChevronRight size={18} />
+        </a>
+      )}
       {r.fallback && <div className="fallback">기본 해석 · 띠와 오행, 타로를 조합했어요</div>}
       <div className="tabs">
         {['캐릭터 · 타로', '나의 성향', '내 코스'].map((t, i) => (
@@ -195,29 +215,46 @@ export function Result({
           </>
         )}
       </div>
-      {me.eligible ? (
-        <>
-          <button
-            className="primary"
-            onClick={() => {
-              setPublish(true)
-              setReceive(me.allow_signal)
-              open(true)
-            }}
-          >
-            <Share2 size={19} />
-            {me.is_shared ? '공개 · 신호 설정' : '내 운세 피드에 공유하기'}
-          </button>
-          <button className="secondary" onClick={() => go('/feed')}>
-            내게 맞는 인연 둘러보기 <ArrowRight size={18} />
-          </button>
-        </>
+      {!entry &&
+        (me.eligible ? (
+          <>
+            <button
+              className="primary"
+              onClick={() => {
+                setPublish(true)
+                setReceive(me.allow_signal)
+                open(true)
+              }}
+            >
+              <Share2 size={19} />
+              {me.is_shared ? '공개 · 신호 설정' : '내 운세 피드에 공유하기'}
+            </button>
+            <button className="secondary" onClick={() => go('/feed')}>
+              내게 맞는 인연 둘러보기 <ArrowRight size={18} />
+            </button>
+          </>
+        ) : (
+          <p className="fine">피드와 신호는 만 14세 이상 확인 후 열려요.</p>
+        ))}
+      {entry ? (
+        <button
+          className="text-button"
+          onClick={() => document.getElementById('join-with-card')?.scrollIntoView({ block: 'center' })}
+        >
+          현장 입장으로 돌아가기
+        </button>
       ) : (
-        <p className="fine">피드와 신호는 만 14세 이상 확인 후 열려요.</p>
+        <>
+          <button className="text-button" onClick={() => go('/input')}>
+            운세 다시 뽑기
+          </button>
+          {room && (
+            <a className="text-button" href="/event">
+              다른 현장 방 입장하기
+            </a>
+          )}
+        </>
       )}
-      <button className="text-button" onClick={() => go('/input')}>
-        운세 다시 뽑기
-      </button>
       {show && (
         <div
           className="scrim"
