@@ -3,14 +3,13 @@ import { motion } from 'motion/react'
 import {
   ArrowRight,
   ChevronDown,
-  Gift,
+  Projector,
   Heart,
   LockKeyhole,
   Mail,
   MoonStar,
   Sparkle,
   Sparkles,
-  MessageCircle,
   Star,
   Sun,
   WandSparkles,
@@ -21,7 +20,7 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { cards, kstDate, type Mine } from '@/lib/domain'
-import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
+import type { JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art, Lights, Snow, Stars } from './Winter'
 export type Go = (path: string, replace?: boolean) => void
@@ -39,26 +38,24 @@ export function Landing({
   me,
   go,
   room,
-  ready,
 }: {
   me: Mine | null
   go: Go
   room?: JoinedRoom
-  ready: boolean
 }) {
   const [page, setPage] = useState(0)
   const story = [
+    [
+      '모임에 함께하기',
+      '주최자는 모임을 만들고 QR을 보여 줘. 참가자는 QR을 찍거나 모임 코드 8자리를 입력하면 돼.',
+    ],
     [
       '열두 띠에 담긴 나',
       '태어난 해로 내 띠를, 태어난 날로 오행을 알아봐. 타로 한 장을 더하면 산타가 너만의 운세를 읽어 줄 거야.',
     ],
     [
-      '나만의 12월 25일',
-      '집에서 느긋하게, 밖에서 신나게. 오후부터 저녁까지 네 성향에 꼭 맞는 세 가지 미션을 준비했어.',
-    ],
-    [
       '우리 모임의 궁합',
-      '모임 QR을 찍고 명찰에 적힌 닉네임으로 참여해 봐. 궁합을 보고 반가운 사람에게 먼저 인사를 건네도 좋아.',
+      '명찰 닉네임으로 서로를 찾아봐. 궁합이 잘 맞는 사람에게 “우리 궁합이 몇 점인지 아세요?” 하고 말을 걸어도 좋아.',
     ],
   ]
   return (
@@ -93,35 +90,37 @@ export function Landing({
             나와 잘 맞는 사람을 찾고 첫인사를 건네보세요.
           </p>
           <div className="landing-actions">
-            <a className="primary" href={room ? '/event/' + room.code : '/event'}>
-              <QrCode size={20} />
-              {room ? '우리 모임 궁합 보기' : '모임 만들기 · 참여하기'}
-              <ArrowRight size={19} />
-            </a>
-            <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
-              <Mail size={20} />
-              {me ? '내 운세 보기' : '나의 운세 뽑기'}
-              <ArrowRight size={19} />
-            </button>
+            {room ? (
+              <a className="primary" href={'/event/' + room.code}>
+                <QrCode size={20} />
+                우리 모임 돌아가기
+                <ArrowRight size={19} />
+              </a>
+            ) : (
+              <>
+                <a className="primary" href="/event/create">
+                  <Projector size={20} />
+                  모임 만들기
+                  <ArrowRight size={19} />
+                </a>
+                <a className="primary" href="/event/join">
+                  <QrCode size={20} />
+                  모임 참여하기
+                  <ArrowRight size={19} />
+                </a>
+              </>
+            )}
           </div>
-          {!recommendationsOnly && (me || room) ? (
-            <button
-              className="text-button"
-              onClick={() => go(me?.eligible || room ? '/rooms' : '/input')}
-            >
-              {me?.eligible || room ? (
-                <>
-                  <MessageCircle size={15} /> 나의 채팅방
-                </>
-              ) : (
-                '다른 운세 뽑기'
-              )}
+          {me && (
+            <button className="text-button" onClick={() => go('/result')}>
+              <Mail size={16} /> 내 운세 다시 보기
             </button>
-          ) : room ? (
+          )}
+          {room ? (
             <a className="text-button" href="/event">
               다른 모임 만들기 · 참여하기
             </a>
-          ) : (
+          ) : !me && (
             <small>
               <LockKeyhole size={13} /> 가입 없이 30초 · 생년월일 미저장
             </small>
@@ -135,7 +134,7 @@ export function Landing({
         <p className="script">From Santa</p>
         <h2>편지에 담은 세 가지 선물</h2>
         <div className="story-tabs">
-          {['나의 운세', '하루 코스', '모임 궁합'].map((s, i) => (
+          {['모임 참여', '나의 운세', '모임 궁합'].map((s, i) => (
             <button key={s} aria-pressed={page === i} onClick={() => setPage(i)}>
               {s}
             </button>
@@ -152,22 +151,22 @@ export function Landing({
             if (Math.abs(i.offset.x) > 40) setPage((page + (i.offset.x < 0 ? 1 : 2)) % 3)
           }}
         >
-          {page === 0 ? (
+          {page === 1 ? (
             <div className="all-signs">
               {Array.from({ length: 12 }, (_, i) => (
                 <Zodiac key={i} animal={i} size={65} />
               ))}
             </div>
           ) : (
-            <Art name={page === 1 ? 'sled' : 'yappu-letter'} />
+            <Art name={page === 0 ? 'sled' : 'yappu-letter'} />
           )}
           <h3>{story[page][0]}</h3>
           <p>{story[page][1]}</p>
         </motion.div>
-        <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
-          <Gift size={20} />
-          {me ? '내 편지 보기' : '운세 뽑으러 가기'}
-        </button>
+        <a className="primary" href={room ? '/event/' + room.code : '/event/join'}>
+          <QrCode size={20} />
+          {room ? '우리 모임 돌아가기' : '모임 참여하기'}
+        </a>
         <footer>Santa YAPP &nbsp; · &nbsp; YAPPKATHON 29TH</footer>
       </section>
     </div>

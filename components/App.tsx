@@ -155,7 +155,7 @@ export default function App({
   }, [ready, attempt])
   useEffect(() => {
     if (!ready || eventCode) return
-    if ((!social && page !== 'input') || (!me?.eligible && page !== 'rooms')) {
+    if (!social || (!me?.eligible && page !== 'rooms')) {
       if (!page || page === 'result') void roomList()
       return
     }
@@ -194,14 +194,14 @@ export default function App({
     let current = true
     fail('')
     const load = async () => {
-      if (!page || page === 'input') return
-      if (page === 'tarot') {
-        if (!draft && !working.current) go(me ? '/result' : '/input', true)
+      if (!page) return
+      if (page === 'input' || page === 'tarot') {
+        if (!eventCode) go('/', true)
         return
       }
       if (page === 'rooms') return
       if (!me) {
-        go('/input', true)
+        go('/', true)
         return
       }
       if (page === 'result') {
@@ -265,40 +265,18 @@ export default function App({
     }
   }
   function pick(choice: number) {
-    if (!draft) return
+    if (!draft || !eventCode) return
     work(async () => {
-      const { profileId, profile } = await api<{ profileId: string; profile?: Mine }>('profiles', {
-        ...draft,
-        choice,
-        createOnly: !!eventCode || !me,
-        eventCode,
-      })
-      if (eventCode && profile) {
-        reveal(profile.tarot)
-        // 카드 공개 애니메이션과 방 등록을 겹치고, 등록에 실패해도 개인 운세는 그대로 둔다.
-        await Promise.all([
-          new Promise((resolve) => setTimeout(resolve, 550)),
-          draft.shareInRoom ? onEventReady?.(profile) : undefined,
-        ])
-        user(profile)
-        edit(null)
-        fill(null)
-        return
-      }
-      const p = await api<Mine>('profiles/' + profileId)
-      request.current++
-      mail(empty)
-      setMailReady(false)
-      celebrate(undefined)
-      reveal(p.tarot)
-      const [result] = await Promise.all([
-        api<Reading>('profiles/' + profileId + '/generate', {}).catch(() => null),
-        new Promise((r) => setTimeout(r, 1500)),
+      const { profile } = await api<{ profile: Mine }>('profiles', { ...draft, choice, eventCode })
+      reveal(profile.tarot)
+      // 카드 공개 애니메이션과 방 등록을 겹치고, 등록에 실패해도 개인 운세는 그대로 둔다.
+      await Promise.all([
+        new Promise((resolve) => setTimeout(resolve, 550)),
+        draft.shareInRoom ? onEventReady?.(profile) : undefined,
       ])
-      user({ ...p, ai_result: result })
+      user(profile)
       edit(null)
       fill(null)
-      if (location.pathname === '/tarot') go('/result', true)
     })
   }
   const share = async (isShared: boolean, allowSignal: boolean) =>
@@ -376,20 +354,9 @@ export default function App({
           </button>
         </div>
       )
-    if (!page) return <Landing me={me} go={go} room={currentRoom} ready={ready} />
+    if (!page) return <Landing me={me} go={go} room={currentRoom} />
     if (!ready) return wait
-    if (!eventCode && page === 'input' && (active || eventMatch))
-      return (
-        <div className="empty">
-          <Art name="yappu-letter" />
-          <h2>진행 중인 대화가 있어요</h2>
-          <p>새 운세를 뽑으려면 먼저 채팅방에서 대화를 마쳐 주세요.</p>
-          <button className="primary" onClick={() => go('/rooms')}>
-            나의 채팅방
-          </button>
-        </div>
-      )
-    if (page === 'input')
+    if (eventCode && page === 'input')
       return (
         <Input
           me={me}
@@ -398,11 +365,10 @@ export default function App({
           start={(v) => {
             edit(null)
             fill(v)
-            if (!eventCode) go('/tarot')
           }}
         />
       )
-    if (page === 'tarot' && draft)
+    if (eventCode && page === 'tarot' && draft)
       return <Tarot name={draft.nickname} busy={busy} pick={pick} chosen={chosen} />
     if (page === 'rooms')
       return !mailReady && !mailError && me?.eligible ? (
@@ -510,7 +476,6 @@ export default function App({
   }
   const previous: Record<string, string> = {
     input: '/',
-    tarot: '/input',
     result: '/',
     feed: '/result',
     u: '/feed',

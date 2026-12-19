@@ -247,7 +247,7 @@ function Backup({ code, disabled, refresh }: { code: string; disabled: boolean; 
   )
 }
 
-export function EventStart() {
+export function EventStart({ mode }: { mode?: 'create' | 'join' }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
@@ -278,69 +278,74 @@ export function EventStart() {
         <Lights />
         <div className="ev-topscript">Santa YAPP</div>
         <h1>
-          우리 모임 <em>궁합</em>
+          {mode ? '모임 ' : '우리 모임 '}
+          <em>{mode === 'create' ? '만들기' : mode === 'join' ? '참여하기' : '궁합'}</em>
         </h1>
         <p>타로 한 장으로 시작하는 크리스마스 모임</p>
         <Art name="yappu-letter" priority />
       </div>
       <div className="ev-pad ev-entry">
-        <form
-          className="ev-manual"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (code.length === 8) location.assign('/event/' + code)
-          }}
-        >
-          <label htmlFor="room-code">
-            <QrCode size={20} />
-            참가자
-          </label>
-          <p>QR을 찍거나 모임 코드를 입력해 주세요. 뽑아 둔 운세가 있으면 그대로 쓸 수 있어요.</p>
-          <div>
-            <input
-              id="room-code"
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              value={code}
-              onChange={(e) =>
-                setCode(
-                  e.target.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, '')
-                    .slice(0, 8),
-                )
-              }
-              placeholder="모임 코드 8자리"
-            />
-            <button disabled={!ready || busy || code.length !== 8}>입장하기</button>
-          </div>
-        </form>
-        <section className="ev-host-entry">
-          <h2>
-            <Projector size={20} />
-            주최자
-          </h2>
-          <p>모임을 만들고 참가자에게 QR을 보여 주세요.</p>
-          <button className="primary" onClick={create} disabled={!ready || busy}>
-            {busy ? '모임을 만드는 중…' : '새 모임 만들기'}
-            <ArrowRight size={19} />
-          </button>
-          {last && /^[A-Z0-9]{8}$/.test(last) && (
-            <a href={'/event/host/' + last} className="ev-return">
-              최근 주최한 모임 열기 · {last}
-              <ChevronRight size={15} />
-            </a>
-          )}
-          <Restore report={fail} disabled={busy} />
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
+        {mode !== 'create' && (
+          <form
+            className="ev-manual"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (code.length === 8) location.assign('/event/' + code)
+            }}
+          >
+            <label htmlFor="room-code">
+              <QrCode size={20} />
+              참가자
+            </label>
+            <p>QR을 찍거나 모임 코드를 입력해 주세요. 뽑아 둔 운세가 있으면 그대로 쓸 수 있어요.</p>
+            <div>
+              <input
+                id="room-code"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                value={code}
+                onChange={(e) =>
+                  setCode(
+                    e.target.value
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9]/g, '')
+                      .slice(0, 8),
+                  )
+                }
+                placeholder="모임 코드 8자리"
+              />
+              <button disabled={!ready || busy || code.length !== 8}>입장하기</button>
+            </div>
+          </form>
+        )}
+        {mode !== 'join' && (
+          <section className="ev-host-entry">
+            <h2>
+              <Projector size={20} />
+              주최자
+            </h2>
+            <p>모임을 만들고 참가자에게 QR을 보여 주세요.</p>
+            <button className="primary" onClick={create} disabled={!ready || busy}>
+              {busy ? '모임을 만드는 중…' : '새 모임 만들기'}
+              <ArrowRight size={19} />
+            </button>
+            {last && /^[A-Z0-9]{8}$/.test(last) && (
+              <a href={'/event/host/' + last} className="ev-return">
+                최근 주최한 모임 열기 · {last}
+                <ChevronRight size={15} />
+              </a>
+            )}
+            <Restore report={fail} disabled={busy} />
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+        )}
         <a className="text-button" href="/">
-          산타의 신년운세로
+          첫 화면으로
         </a>
       </div>
     </main>

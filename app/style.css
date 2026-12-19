@@ -355,6 +355,9 @@ img {
   gap: 14px;
   margin-top: 15px;
 }
+.guide a.primary {
+  text-decoration: none;
+}
 .intro .primary {
   position: relative;
   min-height: 54px;

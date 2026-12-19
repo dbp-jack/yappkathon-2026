@@ -12,6 +12,9 @@ export const metadata: Metadata = {
 export default async function EventPage({ params }: { params: Promise<{ segments?: string[] }> }) {
   const { segments = [] } = await params
   if (!segments.length) return <EventStart />
+  const mode = segments[0]
+  if (segments.length === 1 && (mode === 'create' || mode === 'join'))
+    return <EventStart mode={mode} />
   const host = segments.length === 2 && segments[0] === 'host'
   const code = segments.at(-1)?.toUpperCase()
   if ((!host && segments.length !== 1) || !code || !/^[A-Z0-9]{8}$/.test(code)) notFound()

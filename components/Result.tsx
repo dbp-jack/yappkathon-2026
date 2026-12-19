@@ -159,7 +159,7 @@ export function Result({
         <small>2026 CHRISTMAS &nbsp; ✦ &nbsp; HAPPY NEW YEAR</small>
       </div>
       {entry ?? (
-        <a className="join-bridge" href={room ? '/event/' + room.code : '/event'}>
+        <a className="join-bridge" href={room ? '/event/' + room.code : '/event/join'}>
           <QrCode size={23} />
           <span>
             <b>{room ? '우리 모임 궁합 다시 보기' : '이 운세로 모임 궁합 보기'}</b>
@@ -318,16 +318,11 @@ export function Result({
           {joined ? '모임 추천으로 돌아가기' : '모임 참여 설정으로 돌아가기'}
         </button>
       ) : (
-        <>
-          <button className="text-button" onClick={() => go('/input')}>
-            운세 다시 뽑기
-          </button>
-          {room && (
-            <a className="text-button" href="/event">
-              다른 모임 만들기 · 참여하기
-            </a>
-          )}
-        </>
+        room && (
+          <a className="text-button" href="/event">
+            다른 모임 만들기 · 참여하기
+          </a>
+        )
       )}
       {show && (
         <div

@@ -443,7 +443,7 @@
   padding: 0 16px;
   white-space: nowrap;
 }
-.ev-host-entry {
+.ev-manual + .ev-host-entry {
   margin-top: 23px;
   padding-top: 20px;
   border-top: 1px dashed #bed0c1;
