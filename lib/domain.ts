@@ -78,9 +78,17 @@ export type Signal = {
   id: string
   other: Entry
   incoming: boolean
-  status: 'PENDING' | 'ACCEPTED' | 'DECLINED'
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CLOSED'
+  last_message?: string | null
+  last_at?: string | null
   created_at: string
 }
+export type Letters = {
+  items: Signal[]
+  pendingCount: number
+  realtime?: { url: string; key: string; topic: string }
+}
+export type ChatMessage = { id: string; mine: boolean; body: string; created_at: string }
 export type Detail = { person: Entry; signal: Signal | null; ai: MatchReading }
 export function pair(me: Profile, other: Profile): Pair {
   const gap = (me.element - other.element + 5) % 5

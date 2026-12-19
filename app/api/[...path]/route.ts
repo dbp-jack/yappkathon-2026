@@ -40,8 +40,29 @@ type Row = {
   to_id: string
   status: Signal['status']
   created_at: string
-  couple_course: unknown
+  couple_course?: unknown
+  last_message?: string | null
+  last_at?: string
 }
+
+// 서버 전용 키를 잘못 설정해도 브라우저에 전달하지 않는다.
+function socketConfig(inboxKey: string) {
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY?.trim()
+  const url = process.env.SUPABASE_URL
+  if (!url || !inboxKey || !key || key === process.env.SUPABASE_SERVICE_ROLE_KEY) return
+  if (!key.startsWith('sb_publishable_')) {
+    try {
+      const parts = key.split('.')
+      if (parts.length !== 3) return
+      const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString())
+      if (claims.role !== 'anon') return
+    } catch {
+      return
+    }
+  }
+  return { url, key, topic: 'santa:' + inboxKey }
+}
+
 async function route(req: NextRequest) {
   try {
     const [a, b, c, d] = req.nextUrl.pathname.split('/').slice(2)
@@ -89,14 +110,14 @@ async function route(req: NextRequest) {
       })
       return res
     }
-    const me: Mine | null = token
+    const me = token
       ? (check(
           await db
             .from('profiles')
-            .select(fields + ',eligible')
+            .select(fields + ',eligible,inbox_key')
             .eq('session_hash', token)
             .maybeSingle(),
-        ) as Mine | null)
+        ) as (Mine & { inbox_key: string }) | null)
       : null
     if (get && a === 'me')
       return json(me ? { ...card(me), eligible: me.eligible, ai_result: me.ai_result } : null)
@@ -105,7 +126,13 @@ async function route(req: NextRequest) {
     const target = async (id: string) => {
       if (!z.uuid().safeParse(id).success || id === self) fail('찾을 수 없는 카드야.', 404)
       const person = check(
-        await db.from('profiles').select(fields).eq('id', id).eq('is_shared', true).maybeSingle(),
+        await db
+          .from('profiles')
+          .select(fields)
+          .eq('id', id)
+          .eq('is_shared', true)
+          .eq('is_seed', false)
+          .maybeSingle(),
       ) as Mine | null
       if (!person) fail('더 이상 공개되지 않는 카드야.', 404)
       return { ...card(person), ...pair(me, person) }
@@ -160,14 +187,36 @@ async function route(req: NextRequest) {
       }
     }
     if (!me.eligible) fail('공유와 신호는 만 14세 이상 확인이 필요해.', 403)
+    // The DB notification can lag when replication is starting. A second, payload-free
+    // WebSocket wake-up after commit lets the peer read through the same membership check.
+    const wakePeer = async (signalId: string) => {
+      try {
+        const result = await db
+          .from('signals')
+          .select('from_id,sender:profiles!signals_from_id_fkey(inbox_key),recipient:profiles!signals_to_id_fkey(inbox_key)')
+          .eq('id', signalId)
+          .or('from_id.eq.' + self + ',to_id.eq.' + self)
+          .maybeSingle()
+        const row = result.data as unknown as {
+          from_id: string
+          sender: { inbox_key: string }
+          recipient: { inbox_key: string }
+        } | null
+        if (!row) return
+        const peer = row.from_id === self ? row.recipient : row.sender
+        if (!peer?.inbox_key) return
+        await db.channel('santa:' + peer.inbox_key).httpSend('refresh', {}, { timeout: 1500 })
+      } catch {
+        // A committed message must not be submitted twice when the relay is unavailable.
+      }
+    }
     const allSignals = async () => {
-      check(await db.rpc('accept_demo', { sender: self }))
       const rows = check(
         await db
-          .from('signals')
-          .select('id,from_id,to_id,status,created_at')
+          .from('santa_inbox')
+          .select('id,from_id,to_id,status,created_at,last_message,last_at')
           .or('from_id.eq.' + self + ',to_id.eq.' + self)
-          .order('created_at', { ascending: false }),
+          .order('last_at', { ascending: false }),
       ) as Row[]
       if (!rows.length) return []
       const others = check(
@@ -175,6 +224,7 @@ async function route(req: NextRequest) {
           .from('profiles')
           .select(fields)
           .eq('is_shared', true)
+          .eq('is_seed', false)
           .in(
             'id',
             rows.map((s) => (s.to_id === self ? s.from_id : s.to_id)),
@@ -183,12 +233,14 @@ async function route(req: NextRequest) {
       return rows.flatMap((s): Signal[] => {
         const incoming = s.to_id === self
         const p = others.find((x) => x.id === (incoming ? s.from_id : s.to_id))
-        if (!p || (incoming && s.status === 'DECLINED')) return []
+        if (!p) return []
         return [
           {
             id: s.id,
             created_at: s.created_at,
-            status: s.status === 'DECLINED' ? 'PENDING' : s.status,
+            status: s.status,
+            last_message: s.last_message ?? undefined,
+            last_at: s.last_at,
             incoming,
             other: { ...card(p), ...pair(me, p) },
           },
@@ -199,7 +251,7 @@ async function route(req: NextRequest) {
       const filter = req.nextUrl.searchParams.get('tab')
       const profiles = check(
         await db
-          .from('profiles')
+          .from('santa_feed')
           .select(fields)
           .neq('id', self)
           .eq('is_shared', true)
@@ -234,6 +286,8 @@ async function route(req: NextRequest) {
       if (!me.is_shared) fail('내 결과를 먼저 피드에 공유해 줘.')
       if (!z.uuid().safeParse(body?.toId).success) fail('받는 사람을 확인해 줘.')
       const r = await db.rpc('send_signal', { sender: self, recipient: body.toId })
+      if (r.error?.message.includes('already_matched'))
+        fail('이미 대화 중인 사람이 있어. 한 번에 한 명과만 만날 수 있어.', 409)
       if (r.error)
         fail(
           r.error.code === '23505'
@@ -242,6 +296,7 @@ async function route(req: NextRequest) {
               ? '오늘의 신호 5개를 모두 썼어.'
               : '지금은 신호를 받을 수 없어.',
         )
+      await wakePeer(r.data)
       return json({ id: r.data })
     }
     if ((a === 'signals' && b === 'inbox' && get) || (a === 'matches' && get)) {
@@ -249,27 +304,52 @@ async function route(req: NextRequest) {
       return json(
         a === 'matches'
           ? items.filter((s) => s.status === 'ACCEPTED')
-          : { items, pendingCount: items.filter((s) => s.incoming && s.status === 'PENDING').length },
+          : {
+              items,
+              pendingCount: items.filter((s) => s.incoming && s.status === 'PENDING').length,
+              realtime: socketConfig(me.inbox_key),
+            },
       )
     }
-    if (a === 'signals' && post && z.uuid().safeParse(b).success) {
-      if (c === 'respond') {
-        if (!['ACCEPT', 'DECLINE'].includes(body?.action)) fail('응답을 선택해 줘.')
-        const ok = body.action === 'ACCEPT'
-        const row = check(
+    if (a === 'signals' && z.uuid().safeParse(b).success) {
+      if (c === 'messages' && (get || post)) {
+        let content: string | null = null
+        if (post) {
+          const sent = z.string().trim().min(1).max(500).safeParse(body?.body)
+          if (!sent.success || sent.data.includes('\u0000')) fail('메시지는 1~500자로 보내 줘.')
+          content = sent.data
+          await limited('message:' + self, 180)
+        }
+        const messages = check(await db.rpc('room_messages', { actor: self, room: b, content }))
+        if (!messages) fail('종료되었거나 참여할 수 없는 대화야.', 403)
+        if (post) await wakePeer(b)
+        return json({ messages })
+      }
+      if (c === 'leave' && post) {
+        const closed = check(
           await db
             .from('signals')
-            .update({ status: ok ? 'ACCEPTED' : 'DECLINED', responded_at: new Date().toISOString() })
+            .update({ status: 'CLOSED', closed_at: new Date().toISOString() })
             .eq('id', b)
-            .eq('to_id', self)
-            .eq('status', 'PENDING')
+            .eq('status', 'ACCEPTED')
+            .or('from_id.eq.' + self + ',to_id.eq.' + self)
             .select('id')
             .maybeSingle(),
         )
-        if (!row) fail('이미 처리된 신호야.', 409)
+        if (!closed) fail('이미 종료되었거나 참여할 수 없는 대화야.', 403)
+        await wakePeer(b)
+        return json({ ok: true })
+      }
+      if (c === 'respond' && post) {
+        if (!['ACCEPT', 'DECLINE'].includes(body?.action)) fail('응답을 선택해 줘.')
+        const ok = body.action === 'ACCEPT'
+        const response = await db.rpc('respond_signal', { actor: self, request_id: b, approved: ok })
+        if (response.error?.code === '23505' || !check(response))
+          fail('이미 선택이 끝난 신호야. 신호함을 확인해 줘.', 409)
+        await wakePeer(b)
         return json({ accepted: ok })
       }
-      if (c === 'course') {
+      if (c === 'course' && post) {
         const s = check(
           await db
             .from('signals')
@@ -290,13 +370,22 @@ async function route(req: NextRequest) {
               .from('signals')
               .update({ couple_course: result })
               .eq('id', b)
+              .eq('status', 'ACCEPTED')
               .is('couple_course', null)
               .select('couple_course')
               .maybeSingle(),
           )
           course =
             row?.couple_course ??
-            check(await db.from('signals').select('couple_course').eq('id', b).single())!.couple_course
+            check(
+              await db
+                .from('signals')
+                .select('couple_course')
+                .eq('id', b)
+                .eq('status', 'ACCEPTED')
+                .maybeSingle(),
+            )?.couple_course
+          if (!course) fail('이미 종료된 대화야.', 403)
         }
         return json({ other, course })
       }

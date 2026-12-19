@@ -1333,3 +1333,491 @@ hr {
     min-height: 0;
   }
 }
+
+/* 매칭과 채팅 */
+.demo-bar,
+.room-link,
+.inbox-caption,
+.participant,
+.room-options,
+.chat-head,
+.prompt-title,
+.course-picker,
+.composer,
+.line,
+.past > div {
+  display: flex;
+  align-items: center;
+}
+.demo-bar {
+  background: #124c41;
+  color: #fff6df;
+  padding: 10px 18px;
+  font-size: 12px;
+  font-weight: 650;
+  gap: 14px;
+}
+.demo-bar span {
+  margin-right: auto;
+  color: #ffda92;
+}
+.demo-bar a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.active-dot {
+  min-height: 8px;
+  padding: 0;
+  width: 8px;
+}
+.room-link {
+  width: 100%;
+  margin: 0 0 19px;
+  padding: 14px;
+  background: #e5f0e9;
+  color: var(--fir);
+  border-radius: 16px;
+  gap: 7px;
+  font-weight: 640;
+  font-size: 13px;
+}
+.room-link span {
+  margin-right: auto;
+  font-size: 15px;
+  font-weight: 770;
+}
+.room-link.live {
+  background: #0a5647;
+  color: #fff9e9;
+}
+.inbox-caption {
+  color: var(--muted);
+  font-size: 13px;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inbox .refresh {
+  margin: 0;
+  width: 36px;
+  height: 44px;
+}
+.inbox .message {
+  margin: 0 0 11px;
+  padding: 13px 16px 17px;
+}
+.inbox .message > button:first-child {
+  margin-bottom: 8px;
+}
+.inbox .actions .primary {
+  flex: 2;
+}
+.inbox .actions .secondary {
+  flex: 1;
+  color: #526761;
+  background: #f1f2ed;
+}
+.inbox .message .actions {
+  gap: 10px;
+}
+.inbox .message aside {
+  margin: 0;
+}
+.open-chat {
+  margin: 18px 0 0;
+}
+body:has(.decision[open]) {
+  overflow: hidden;
+}
+.decision {
+  width: min(355px, 91vw);
+  max-width: none;
+  background: var(--paper);
+  box-shadow: 0 13px 40px #042b2545;
+  padding: 28px 24px 16px;
+  text-align: center;
+  color: var(--ink);
+  border: 0;
+  border-radius: 26px;
+}
+.decision::backdrop {
+  background: #032b25aa;
+  backdrop-filter: blur(4px);
+}
+.decision .dismiss {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+}
+.decision h2 {
+  font-size: 27px;
+  margin: 10px 0;
+}
+.decision p {
+  color: #4d6660;
+  font-size: 15px;
+  margin: 12px 0 23px;
+}
+.decision .text-button {
+  margin-top: 13px;
+}
+.rooms .head-copy img {
+  width: 132px;
+  bottom: 17px;
+}
+.room-preview,
+.room-empty {
+  margin-top: 11px;
+  border-radius: 22px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 20px 17px 12px;
+  box-shadow: 0 8px 22px #163d2b08;
+}
+.room-preview > small {
+  font-size: 12px;
+  color: var(--fir);
+  font-weight: 750;
+}
+.room-preview i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #14a672;
+  border-radius: 50%;
+  margin-right: 3px;
+}
+.participant {
+  width: 100%;
+  gap: 8px;
+  text-align: left;
+  margin: 9px 0 20px;
+}
+.participant > span {
+  min-width: 0;
+  flex: 1;
+}
+.participant strong {
+  font-size: 18px;
+}
+.participant span span {
+  display: block;
+  font-size: 14px;
+  color: #516961;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 6px;
+}
+.participant time {
+  font-size: 11px;
+  color: var(--muted);
+  align-self: flex-start;
+  margin-top: 13px;
+}
+.room-options {
+  margin-top: 13px;
+}
+.room-options button,
+.suggest,
+.prompt-title button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 670;
+}
+.room-options button {
+  flex: 1;
+  min-height: 45px;
+  font-size: 14px;
+  color: var(--fir);
+}
+.room-options button:last-child {
+  color: #9c4142;
+}
+.room-empty {
+  text-align: center;
+  padding: 26px 16px;
+}
+.room-empty img {
+  width: 145px;
+  margin: 0 auto 18px;
+}
+.room-empty p {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 8px 0 21px;
+}
+.past {
+  margin-top: 30px;
+}
+.past h3 {
+  font-size: 16px;
+  margin-bottom: 9px;
+}
+.past > div {
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.past small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.app:has(.chat) {
+  min-height: 0;
+}
+.chat {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #e3f0eb;
+  position: relative;
+  overflow: hidden;
+}
+.chat-head {
+  padding: calc(8px + env(safe-area-inset-top)) 12px 9px 6px;
+  gap: 5px;
+  background: var(--paper);
+  border-bottom: 1px solid #203d3615;
+}
+.chat-head strong {
+  display: block;
+  font-size: 16px;
+}
+.chat-head small {
+  display: block;
+  font-size: 11px;
+  color: var(--fir);
+  margin-top: 3px;
+}
+.chat-head button {
+  display: flex;
+  gap: 5px;
+  color: var(--muted);
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+}
+.chat-head button:last-child {
+  font-weight: 690;
+  font-size: 13px;
+  margin-left: auto;
+}
+.prompt-card {
+  margin: 12px 13px 0;
+  padding: 11px 13px 12px;
+  border-radius: 19px;
+  background: #fffcf3;
+  border: 1px solid #fff;
+  box-shadow: 0 5px 13px #0a4b3e0c;
+  flex-shrink: 0;
+}
+.prompt-title {
+  gap: 6px;
+  font-weight: 760;
+  font-size: 13px;
+  color: #b42a37;
+}
+.prompt-title span {
+  font-size: 11px;
+  color: #6f7c72;
+}
+.prompt-title button {
+  margin-left: auto;
+  font-size: 12px;
+  gap: 1px;
+  color: #536b62;
+  min-height: 26px;
+}
+.course-picker {
+  gap: 4px;
+  text-align: center;
+  margin: 5px -7px 10px;
+}
+.course-picker button {
+  color: #567269;
+  min-width: 34px;
+  min-height: 48px;
+}
+.course-picker div {
+  flex: 1;
+  min-width: 0;
+}
+.course-picker h3 {
+  font-size: 17px;
+  letter-spacing: -0.04em;
+}
+.course-picker p {
+  font-size: 13px;
+  color: #557067;
+  margin: 5px 0 0;
+  line-height: 1.45;
+}
+.suggest {
+  width: 100%;
+  background: #e6f1e9;
+  color: var(--fir);
+  font-size: 13px;
+  border-radius: 11px;
+  min-height: 35px;
+}
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 14px 16px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #94b9ac transparent;
+}
+.greeting,
+.day {
+  font-size: 12px;
+  color: #4e6d63;
+  text-align: center;
+  margin: 14px auto;
+}
+.day {
+  width: fit-content;
+  background: #cfe2da;
+  padding: 5px 12px;
+  border-radius: 30px;
+  font-size: 11px;
+}
+.first-hello {
+  text-align: center;
+  padding: 7% 0 12px;
+}
+.first-hello img {
+  width: 144px;
+  margin: 0 auto 16px;
+}
+.first-hello p {
+  font-size: 14px;
+  color: #4e695f;
+  margin-top: 5px;
+}
+.line {
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.line > div:not(.avatar) {
+  max-width: 70%;
+  min-width: 0;
+}
+.line p {
+  background: white;
+  padding: 11px 14px;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.46;
+  font-size: 15px;
+  border-radius: 4px 18px 18px 18px;
+  box-shadow: 0 2px 3px #132d2110;
+  color: #17362e;
+}
+.avatar {
+  width: 38px;
+  align-self: flex-start;
+}
+.line small {
+  display: block;
+  margin: 2px 0 5px 2px;
+  font-size: 12px;
+  color: var(--fir);
+  font-weight: 700;
+}
+.outbound {
+  flex-direction: row-reverse;
+}
+.outbound p {
+  background: #0b5949;
+  color: #fffdf2;
+  border-radius: 18px 4px 18px 18px;
+}
+.line time {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: #537066;
+  padding: 0 0 3px;
+}
+.composer {
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  gap: 10px;
+}
+.composer input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #d9e2db;
+  border-radius: 25px;
+  min-height: 44px;
+  padding: 8px 16px;
+  background: white;
+  font-size: 16px;
+}
+.composer input:focus {
+  outline: 2px solid #2a9074;
+}
+.composer button {
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  background: var(--red);
+  color: white;
+}
+.composer button:disabled {
+  opacity: 1;
+  background: #dbe5df;
+  color: #72867b;
+}
+.newest,
+.chat-error,
+.course-retry {
+  background: #ffefbf;
+  font-size: 13px;
+  padding: 10px;
+  text-align: center;
+  color: var(--fir);
+}
+.chat-error button {
+  text-decoration: underline;
+  font-weight: 700;
+}
+@media (max-height: 630px) {
+  .prompt-card {
+    padding: 5px 10px 7px;
+    margin-top: 5px;
+  }
+  .course-picker {
+    margin: 0 -6px;
+  }
+  .course-picker button {
+    min-height: 35px;
+  }
+  .course-picker p,
+  .greeting {
+    display: none;
+  }
+  .composer {
+    padding-top: 6px;
+    padding-bottom: max(5px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 425px) {
+  .prompt-card {
+    display: none;
+  }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ChevronRight, Heart, Mail, MailOpen, RefreshCw } from 'lucide-react'
+import { Confirm } from './Chat'
+import { ArrowRight, ChevronRight, Heart, Mail, MailOpen, MessageCircle, RefreshCw } from 'lucide-react'
 import {
   cards,
   elements,
@@ -16,7 +17,17 @@ import { Art } from './Winter'
 import { Steps } from './Result'
 import type { Go } from './Story'
 
-export function Feed({ me, go, people }: { me: Mine; go: Go; people: Entry[] }) {
+export function Feed({
+  me,
+  go,
+  people,
+  active,
+}: {
+  me: Mine
+  go: Go
+  people: Entry[]
+  active?: Signal
+}) {
   const [filter, choose] = useState(0)
   const list = people.filter((p) => !filter || Object.keys(labels)[filter - 1] === p.relation)
   return (
@@ -30,6 +41,12 @@ export function Feed({ me, go, people }: { me: Mine; go: Go; people: Entry[] }) 
         </h1>
         <Art name="yappu-rudolph" />
       </div>
+      {active && (
+        <button className="notice" onClick={() => go('/rooms')}>
+          <MessageCircle size={18} /> {active.other.nickname} 님과 대화 중 · 채팅방 열기{' '}
+          <ChevronRight size={17} />
+        </button>
+      )}
       {!me.is_shared && (
         <button className="notice" onClick={() => go('/result')}>
           <Mail size={20} /> 신호를 보내려면 내 결과를 공유해 줘.
@@ -43,7 +60,7 @@ export function Feed({ me, go, people }: { me: Mine; go: Go; people: Entry[] }) 
           </button>
         ))}
       </div>
-      <div className="legend">재미로 보는 궁합이에요 · 예시 친구는 5초 후 자동 수락해요.</div>
+      <div className="legend">공개한 운세로 보는 궁합이에요. 한 번에 한 명과 매칭돼요.</div>
       <div className="people">
         {list.map((p) => (
           <button className={'friend tone' + p.element} key={p.id} onClick={() => go('/u/' + p.id)}>
@@ -60,7 +77,15 @@ export function Feed({ me, go, people }: { me: Mine; go: Go; people: Entry[] }) 
           </button>
         ))}
       </div>
-      {!list.length && <div className="section">여기에 어울리는 새 편지를 기다리고 있어.</div>}
+      {!list.length && (
+        <div className="section">
+          <h3>아직 도착한 편지가 없어</h3>
+          <p>친구가 운세를 공유하면 여기에 나타나.</p>
+        </div>
+      )}
+      <a className="text-button" href="/demo">
+        예시 인물로 매칭과 채팅 체험하기
+      </a>
     </main>
   )
 }
@@ -69,12 +94,16 @@ export function Person({
   go,
   detail,
   signal,
+  active,
+  demo,
   send,
   busy,
 }: {
   me: Mine
   go: Go
   detail: Detail
+  active?: Signal
+  demo?: boolean
   signal?: Signal
   send: () => void
   busy: boolean
@@ -121,8 +150,16 @@ export function Person({
         {ai.fallback && <small className="fallback">오행 기반 기본 해석</small>}
       </div>
       {s?.status === 'ACCEPTED' ? (
-        <button className="primary" onClick={() => go('/match/' + s.id)}>
-          둘만의 코스 보기 <ArrowRight />
+        <button className="primary" onClick={() => go('/chat/' + s.id)}>
+          둘만의 대화 열기 <ArrowRight />
+        </button>
+      ) : active ? (
+        <button className="primary" onClick={() => go('/rooms')}>
+          이미 매칭한 사람이 있어 · 채팅방 열기
+        </button>
+      ) : s && s.status !== 'PENDING' ? (
+        <button className="secondary" onClick={() => go('/inbox')}>
+          종료된 신호야 · 신호함으로
         </button>
       ) : s ? (
         <button className="primary" onClick={() => go('/inbox')}>
@@ -138,13 +175,9 @@ export function Person({
           {p.allow_signal ? '마음의 신호 보내기' : '지금은 신호를 받지 않아요'}
         </button>
       )}
-      <p className="fine">
-        {p.is_seed
-          ? '예시 친구예요. 신호를 보내면 5초 뒤 자동으로 수락해요.'
-          : '하루에 다섯 명에게 신호를 보낼 수 있어요.'}
-      </p>
+      <p className="fine">{demo ? '체험용 인물이에요.' : '하루에 다섯 명에게 신호를 보낼 수 있어요.'}</p>
       <button className="text-button" onClick={() => go('/feed')}>
-        다른 인연 보기
+        {demo ? '받은 신호 보기' : '다른 인연 보기'}
       </button>
     </main>
   )
@@ -155,88 +188,139 @@ export function Inbox({
   respond,
   refresh,
   busy,
+  demo,
 }: {
   go: Go
   items: Signal[]
   respond: (s: Signal, ok: boolean) => void
   refresh: () => void
   busy: boolean
+  demo: boolean
 }) {
-  const [tab, choose] = useState(0)
-  const list = items.filter(
-    (s) =>
-      tab === 0 ||
-      (tab === 1 && s.status === 'PENDING' && s.incoming) ||
-      (tab === 2 && s.status === 'PENDING' && !s.incoming) ||
-      (tab === 3 && s.status === 'ACCEPTED'),
+  const [tab, choose] = useState(() =>
+    items.some((s) => s.status === 'PENDING' && !s.incoming) &&
+    !items.some((s) => s.status === 'PENDING' && s.incoming)
+      ? 1
+      : 0,
+  )
+  const [pick, setPick] = useState<string>()
+  const active = items.find((s) => s.status === 'ACCEPTED')
+  const pending = items.filter((s) => s.status === 'PENDING' && s.incoming)
+  const chosen = pending.find((s) => s.id === pick)
+  const list = items.filter((s) =>
+    tab === 0
+      ? s.status === 'PENDING' && s.incoming
+      : tab === 1
+        ? !s.incoming && s.status === 'PENDING'
+        : s.status === 'DECLINED' || s.status === 'CLOSED',
   )
   return (
-    <main className="inner">
+    <main className="inner inbox">
       <div className="head-copy">
         <span className="overline">SANTA POST</span>
         <h1>나의 신호함</h1>
         <Art name="orange" />
       </div>
+      <button className={'room-link' + (active ? ' live' : '')} onClick={() => go('/rooms')}>
+        <MessageCircle size={20} />
+        <span>{active ? active.other.nickname + ' 님과 대화 중' : '나의 채팅방'}</span>채팅 관리{' '}
+        <ChevronRight size={16} />
+      </button>
       <div className="tabs">
-        {['전체', '받은 신호', '보낸 신호', '매칭'].map((t, i) => (
+        {['받은 신호', '보낸 신호', '종료'].map((t, i) => (
           <button key={t} aria-pressed={tab === i} onClick={() => choose(i)}>
             {t}
+            {!i && pending.length > 0 ? ' ' + pending.length : ''}
           </button>
         ))}
       </div>
-      <button className="refresh" onClick={refresh}>
-        <RefreshCw size={14} />
-        새로고침
-      </button>
+      <div className="inbox-caption">
+        <span>
+          {tab === 0
+            ? '한 명을 선택하면 나머지 신호는 거절돼.'
+            : tab === 1
+              ? '상대의 답장을 기다리는 중이야.'
+              : '더 이상 이어지지 않는 신호야.'}
+        </span>
+        <button className="refresh" aria-label="새로고침" onClick={refresh}>
+          <RefreshCw size={15} />
+        </button>
+      </div>
       {!list.length && (
         <div className="empty">
           <Art name="laptop" />
-          <h2>아직 도착한 소식이 없어</h2>
-          <p>마음에 드는 인연에게 먼저 다가가 볼까?</p>
-          <button className="secondary" onClick={() => go('/feed')}>
-            인연 둘러보기
-          </button>
+          <h2>
+            {active
+              ? '지금은 한 사람에게 집중할 때'
+              : tab === 0
+                ? '아직 받은 신호가 없어'
+                : tab === 1
+                  ? '기다리는 답장이 없어'
+                  : '종료된 신호가 없어'}
+          </h2>
+          {active ? (
+            <button className="secondary" onClick={() => go('/chat/' + active.id)}>
+              대화 이어가기
+            </button>
+          ) : demo ? (
+            <button className="secondary" onClick={() => choose(0)}>
+              받은 신호 보기
+            </button>
+          ) : (
+            <button className="secondary" onClick={() => go('/feed')}>
+              인연 둘러보기
+            </button>
+          )}
         </div>
       )}
       {list.map((s) => (
         <section className="section message" key={s.id}>
-          <button onClick={() => go('/u/' + s.other.id)}>
-            <Zodiac size={68} animal={s.other.animal} />
+          <button disabled={s.status !== 'PENDING'} onClick={() => go('/u/' + s.other.id)}>
+            <Zodiac size={64} animal={s.other.animal} />
             <div>
-              <strong>
-                {s.other.nickname} {s.other.is_seed ? '· 예시' : ''}
-              </strong>
+              <strong>{s.other.nickname}</strong>
               <p>
                 {labels[s.other.relation]} · {s.other.score}점
               </p>
             </div>
-            <ChevronRight size={19} />
+            {s.status === 'PENDING' && <ChevronRight size={19} />}
           </button>
-          {s.status === 'ACCEPTED' ? (
-            <button className="primary" onClick={() => go('/match/' + s.id)}>
-              <Heart fill="currentColor" size={18} />
-              매칭 성공 · 둘만의 코스 열기
-            </button>
+          {s.status !== 'PENDING' ? (
+            <aside>{s.status === 'CLOSED' ? '매칭 종료' : '거절된 신호'}</aside>
           ) : s.incoming ? (
             <div className="actions">
               <button disabled={busy} className="secondary" onClick={() => respond(s, false)}>
                 거절
               </button>
-              <button disabled={busy} className="primary" onClick={() => respond(s, true)}>
-                수락하기
+              <button disabled={busy || !!active} className="primary" onClick={() => setPick(s.id)}>
+                이 사람 선택
               </button>
             </div>
           ) : (
             <aside>
-              <MailOpen size={17} />{' '}
-              {s.other.is_seed ? '예시 친구가 답장을 쓰고 있어요…' : '신호를 보냈어. 답장을 기다려 줘.'}
+              <MailOpen size={17} />
+              신호를 보냈어. 답장을 기다려 줘.
             </aside>
           )}
         </section>
       ))}
+      {!demo && (
+        <a className="text-button" href="/demo">
+          예시 인물로 매칭과 채팅 체험하기
+        </a>
+      )}
+      {chosen && (
+        <Confirm
+          room={chosen}
+          close={() => setPick(undefined)}
+          confirm={() => respond(chosen, true)}
+          busy={busy}
+        />
+      )}
     </main>
   )
 }
+
 export function Match({
   me,
   go,
@@ -281,6 +365,10 @@ export function Match({
         {me.nickname} &amp; {other.nickname}
         {other.is_seed ? ' · 예시 친구' : ''}
       </strong>
+      <button className="primary open-chat" onClick={() => go('/chat/' + id)}>
+        <MessageCircle size={19} />
+        둘만의 대화 열기
+      </button>
       <section className="section">
         <small className="overline">OUR FIRST CHRISTMAS</small>
         <h2>{course.headline}</h2>
@@ -289,8 +377,8 @@ export function Match({
         <aside>산타의 조언 · {course.avoid}</aside>
         {course.fallback && <div className="fallback">오행 기반 기본 코스</div>}
       </section>
-      <button className="secondary" onClick={() => go('/inbox')}>
-        신호함으로
+      <button className="secondary" onClick={() => go('/rooms')}>
+        채팅방 관리
       </button>
     </main>
   )
