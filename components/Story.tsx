@@ -66,16 +66,19 @@ export function Landing({ me, go }: { me: Mine | null; go: Go }) {
           </div>
         </div>
         <div className="intro">
-          <p>
-            산타가 보내온 한 통의 편지
-            <br />
-            <strong>나의 크리스마스와 새해 인연</strong>을 열어 봐요
-          </p>
-          <button className="primary" onClick={() => go(me ? '/result' : '/input')}>
-            <Mail size={21} />
-            {me ? '내 운세 다시 보기' : '내 운세 편지 열기'}
-            <ArrowRight size={21} />
-          </button>
+          <p>산타가 준비한 <strong>두 가지 크리스마스 선물</strong></p>
+          <div className="landing-actions">
+            <button className="primary" onClick={() => go(me ? '/result' : '/input')}>
+              <Mail size={20} />
+              혼자 운세 보기
+              <ArrowRight size={19} />
+            </button>
+            <a className="primary" href="/event">
+              <QrCode size={20} />
+              함께 게임하기
+              <ArrowRight size={19} />
+            </a>
+          </div>
           {me ? (
             <button className="text-button" onClick={() => go('/input')}>
               다른 운세 뽑기
@@ -127,7 +130,6 @@ export function Landing({ me, go }: { me: Mine | null; go: Go }) {
           <Gift size={20} />
           {me ? '내 편지 보기' : '운세 뽑으러 가기'}
         </button>
-        <a className="secondary" href="/event" style={{textDecoration:'none'}}><QrCode size={20}/>현장 궁합 게임 열기<ArrowRight size={18}/></a>
         <footer>Santa YAPP &nbsp; · &nbsp; YAPPKATHON 29TH</footer>
       </section>
     </div>

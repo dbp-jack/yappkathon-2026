@@ -12,10 +12,16 @@ export const dynamic = 'force-dynamic'
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 const secret = () => randomBytes(32).toString('hex')
-const hostActions = z.object({
-  action: z.enum(['matching', 'game', 'reveal', 'next', 'end']),
-  round: z.number().int().min(0).max(5).optional(),
-})
+const hostActions = z.discriminatedUnion('action', [
+  z.object({
+    action: z.enum(['matching', 'game', 'reveal', 'next', 'end']),
+    round: z.number().int().min(0).max(5).optional(),
+    early: z.boolean().optional(),
+    unpaired: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal('backup') }),
+  z.object({ action: z.literal('restore'), token: z.string().regex(/^[0-9a-f]{64}$/) }),
+])
 const memberActions = z.discriminatedUnion('action', [
   createBody.pick({ nickname: true, birthDate: true }).extend({
     action: z.literal('join'),
@@ -26,6 +32,7 @@ const memberActions = z.discriminatedUnion('action', [
     action: z.literal('vote'),
     round: z.number().int().min(1).max(5),
     choice: z.union([z.literal(0), z.literal(1)]),
+    summary: z.boolean().optional(),
   }),
   z.object({ action: z.literal('leave'), matchId: z.uuid() }),
   z.object({
@@ -35,17 +42,20 @@ const memberActions = z.discriminatedUnion('action', [
   }),
 ])
 
-const errors: Record<string, [number, string]> = {
+type JoinField = 'nickname' | 'birthDate' | 'confirmed'
+const errors: Record<string, [number, string, JoinField?]> = {
   no_room: [404, '행사 코드를 다시 확인해 줘.'],
-  host_only: [403, '이 방을 만든 기기에서만 진행할 수 있어.'],
+  host_only: [403, '현재 주최자 기기에서만 진행할 수 있어.'],
+  invalid_backup: [403, '백업이 올바르지 않거나 이미 사용됐어. 최신 백업을 확인해 줘.'],
   ended: [409, '이미 끝난 행사야.'],
   stale_round: [409, '라운드가 바뀌었어. 현재 질문을 확인해 줘.'],
   need_people: [409, '두 명 이상 모이면 매칭을 시작할 수 있어.'],
-  need_pair: [409, '한 쌍 이상 매칭되면 게임을 시작할 수 있어.'],
-  need_vote: [409, '첫 투표가 들어오면 결과를 공개할 수 있어.'],
+  need_pair: [409, '한 쌍이 매칭되면 시작해 줘. 30초가 지나면 짝 없이 시작할 수도 있어.'],
+  wait_for_votes: [409, '아직 투표 중이야. 먼저 공개하려면 조기 마감을 선택해 줘.'],
+  time_up: [409, '이번 라운드의 투표 시간이 끝났어.'],
   wrong_phase: [409, '지금은 이 동작을 할 수 없어. 현재 단계를 확인해 줘.'],
   join_first: [403, '먼저 행사에 참가해 줘.'],
-  name_taken: [409, '이미 사용 중인 닉네임이야. 다른 이름을 골라 줘.'],
+  name_taken: [409, '이미 사용 중인 닉네임이야. 다른 이름을 골라 줘.', 'nickname'],
   no_target: [404, '이 방의 다른 참가자를 골라 줘.'],
   taken: [409, '이미 매칭된 사람이 있어. 다시 확인해 줘.'],
   duplicate_invite: [409, '이미 주고받은 초대가 있어.'],
@@ -55,8 +65,15 @@ const errors: Record<string, [number, string]> = {
   too_fast: [429, '잠깐 쉬었다가 다시 보내 줘.'],
 }
 
-function fail(message: string, status = 400): never {
-  throw NextResponse.json({ error: message }, { status })
+function fail(message: string, status = 400, field?: JoinField): never {
+  throw NextResponse.json({ error: message, field }, { status })
+}
+
+function invalidJoin(field: PropertyKey | undefined): never {
+  if (field === 'confirmed') fail('만 14세 이상인지 확인해 줘.', 400, 'confirmed')
+  if (field === 'birthDate')
+    fail('1900년부터 오늘까지 실제 양력 생년월일을 입력해 줘.', 400, 'birthDate')
+  fail('닉네임은 한글, 영문, 숫자, 띄어쓰기, 밑줄로 1~10자까지 가능해.', 400, 'nickname')
 }
 
 function cookie(req: NextRequest, name: string) {
@@ -156,29 +173,50 @@ async function route(req: NextRequest) {
 
     if (!/^[A-Z0-9]{8}$/.test(code)) fail('8자리 행사 코드를 확인해 줘.', 404)
     const owner = host ? cookie(req, 'santa_host_' + code) : undefined
-    if (host && !owner) fail(errors.host_only[1], 403)
     const memberName = 'santa_event_' + code
     let session = host ? undefined : cookie(req, memberName)
     let action = host ? 'host' : 'state'
     let data: Record<string, unknown> = {}
+    let issued: string | undefined
 
     if (post) {
       const input = await req.json().catch(() => null)
       if (host) {
         const parsed = hostActions.safeParse(input)
-        if (!parsed.success) fail('진행 단계와 라운드를 확인해 줘.')
-        action = parsed.data.action
-        data = { round: parsed.data.round }
+        if (!parsed.success) {
+          if (input?.action === 'restore') fail(errors.invalid_backup[1], 403)
+          fail('진행 단계와 라운드를 확인해 줘.')
+        }
+        const command = parsed.data
+        action = command.action
+        if (command.action === 'backup') {
+          issued = secret()
+          data = { backup_hash: sha(issued) }
+        } else if (command.action === 'restore') {
+          issued = secret()
+          data = { backup_hash: sha(command.token), host_hash: sha(issued) }
+        } else {
+          data = { round: command.round, early: command.early, unpaired: command.unpaired }
+        }
       } else {
         if (hostActions.safeParse(input).success) fail(errors.host_only[1], 403)
         const parsed = memberActions.safeParse(input)
-        if (!parsed.success) fail('닉네임, 생년월일, 연령 확인 또는 요청 내용을 확인해 줘.')
+        if (!parsed.success) {
+          if (input?.action === 'join') invalidJoin(parsed.error.issues[0]?.path[0])
+          fail('요청 내용을 확인해 줘.')
+        }
         const command = parsed.data
         action = command.action
         if (command.action === 'join') {
-          if (/\d{8}/.test(command.nickname.replace(/\s/g, ''))) fail('닉네임에 연락처를 쓰지 말아 줘.')
-          const v = calculate({ ...command, birthHour: null, choice: 0 })
-          if (!v.eligible) fail('만 14세 이상만 행사에 참여할 수 있어.', 403)
+          if (command.nickname.replace(/\D/g, '').length >= 8)
+            fail('닉네임에 연락처를 쓰지 말아 줘.', 400, 'nickname')
+          let v: ReturnType<typeof calculate>
+          try {
+            v = calculate({ ...command, birthHour: null, choice: 0 })
+          } catch {
+            invalidJoin('birthDate')
+          }
+          if (!v.eligible) fail('만 14세 이상만 행사에 참여할 수 있어.', 403, 'birthDate')
           // 생년월일은 이 요청에서만 사용하고 DB에는 계산된 값만 전달한다.
           data = { nickname: v.nickname, animal: v.animal, element: v.element, yin: v.yin, tarot: v.tarot }
           session ??= secret()
@@ -191,7 +229,10 @@ async function route(req: NextRequest) {
       if (host || !z.uuid().safeParse(matchId).success) fail(errors.no_chat[1], 403)
       action = 'chat'
       data = { matchId }
+    } else if (!host && query.get('summary') === '1') {
+      action = 'summary'
     }
+    if (host && !owner && action !== 'restore') fail(errors.host_only[1], 403)
     const result = await db.rpc('event_action', {
       p_code: code,
       p_action: action,
@@ -201,20 +242,29 @@ async function route(req: NextRequest) {
     })
     if (result.error) {
       const known = errors[result.error.message]
-      if (known) fail(known[1], known[0])
+      if (known) fail(known[1], known[0], known[2])
       fail('행사 소식을 불러오지 못했어. 잠시 후 다시 확인해 줘.', 503)
     }
     const payload = result.data
     if (post && payload.topic) {
-      // DB 복제 지연 시에도 메시지나 신원 정보 없이 갱신만 요청한다.
+      // DB 커밋 후 한 번만 전송한다. 투표 갱신 때는 후보 목록을 다시 계산하지 않는다.
+      const event = ['vote', 'game', 'next', 'reveal'].includes(action) ? 'round' : 'refresh'
       try {
-        await db.channel(payload.topic).httpSend('refresh', {}, { timeout: 1500 })
+        await db.channel(payload.topic).httpSend(event, {}, { timeout: 1500 })
       } catch {
         // 이미 커밋된 요청은 브라우저가 재전송하지 않도록 그대로 성공 처리한다.
       }
     }
+    if (action === 'backup' && issued)
+      return NextResponse.json({ code, token: issued }, { headers: { 'Cache-Control': 'private, no-store' } })
+    if (action === 'restore' && issued)
+      return issue(NextResponse.json({ code }), 'santa_host_' + code, issued)
     if (action === 'message' || action === 'chat')
       return NextResponse.json<EventChat>({ messages: payload.messages })
+    if (payload.partial) {
+      const { topic, ...summary } = payload
+      return NextResponse.json(summary)
+    }
     const res = NextResponse.json(state(payload))
     return action === 'join' && session ? issue(res, memberName, session) : res
   } catch (error) {

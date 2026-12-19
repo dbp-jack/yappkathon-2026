@@ -192,7 +192,7 @@ img {
   min-height: 100svh;
 }
 .sky {
-  height: clamp(495px, calc(100svh - 225px), 720px);
+  height: clamp(365px, calc(100svh - 255px - env(safe-area-inset-bottom)), 720px);
   flex: auto;
   position: relative;
   isolation: isolate;
@@ -327,7 +327,7 @@ img {
 .intro {
   text-align: center;
   position: relative;
-  min-height: 225px;
+  min-height: 255px;
   padding: 0 25px max(9px, env(safe-area-inset-bottom));
   background: var(--paper);
   margin-top: -1px;
@@ -344,17 +344,28 @@ img {
   color: var(--fir);
   font-weight: 820;
 }
+.landing-actions {
+  display: grid;
+  gap: 14px;
+  margin-top: 15px;
+}
 .intro .primary {
   position: relative;
-  font-size: 19px;
-  min-height: 62px;
-  margin: 21px 0 0;
-  border-radius: 20px;
-  gap: 10px;
+  min-height: 54px;
+  font-size: 18px;
+  border-radius: 18px;
+  text-decoration: none;
+}
+.intro .primary:last-child {
+  background: linear-gradient(#10775e, #075944);
+  box-shadow: inset 0 1px 1px #d7ffeb55, 0 4px #063d32, 0 9px 16px #174a3719;
 }
 .intro .primary svg:last-child {
   position: absolute;
-  right: 22px;
+  right: 18px;
+}
+.intro .text-button {
+  margin-top: 10px;
 }
 .intro small {
   margin-top: 19px;
@@ -1279,16 +1290,14 @@ hr {
     height: 228px;
   }
   .sky {
-    min-height: 455px;
-    height: calc(100svh - 205px);
+    min-height: 0;
+    height: max(300px, calc(100svh - 224px - env(safe-area-inset-bottom)));
   }
   .intro {
-    min-height: 205px;
+    min-height: 224px;
   }
-  .intro .primary {
-    margin-top: 15px;
-    min-height: 57px;
-  }
+  .landing-actions { margin-top: 12px; gap: 12px; }
+  .intro .primary { min-height: 48px; }
   .intro p {
     font-size: 16px;
   }
@@ -1302,6 +1311,22 @@ hr {
     margin: 20px auto;
     max-width: 320px;
   }
+}
+@media (max-height: 690px) {
+  .hero-heading {top: 10%}
+  .hero-heading .script {font-size: 21px}
+  .hero-heading h1 {font-size: clamp(39px, 7.5svh, 52px)}
+  .hero-picture {width: min(105%, 46svh); bottom: 4%}
+  .year {margin-top: 10px}
+}
+@media (max-height: 520px) {
+  .cover .sky {height: max(95px, calc(100svh - 175px));}
+  .hero-heading {right: 47%; top: 50%; transform: translateY(-50%) rotate(-3deg)}
+  .hero-heading h1 {font-size: min(9svh, 40px); margin-top: 0}
+  .hero-heading .script, .year, .intro p,.down,.sky .lights {display: none}
+  .hero-picture {left: 72%; width: min(61%, 74svh);bottom: 15%}
+  .intro {min-height: 166px}
+  .intro .primary {min-height: 44px}
 }
 @media (prefers-reduced-motion: reduce) {
   *,

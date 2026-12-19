@@ -5,6 +5,7 @@ export class RequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly field?: string,
   ) {
     super(message)
   }
@@ -23,12 +24,16 @@ export async function api<T>(url: string, body?: unknown, method = body ? 'POST'
   })
   const data = await res.json().catch(() => null)
   if (!res.ok || data?.error)
-    throw new RequestError(data?.error || '연결이 잠시 끊겼어. 다시 시도해 줘.', res.status)
+    throw new RequestError(data?.error || '연결이 잠시 끊겼어. 다시 시도해 줘.', res.status, data?.field)
   return data
 }
 
 // Broadcast carries an invalidation only. The cookie-authenticated API decides what is visible.
-export function useMailboxSocket(config: Letters['realtime'], refresh: () => void) {
+export function useMailboxSocket(
+  config: Letters['realtime'],
+  refresh: () => void,
+  roundUpdate?: () => void,
+) {
   const [online, setOnline] = useState(false)
   const { url, key, topic } = config ?? {}
   useEffect(() => {
@@ -36,12 +41,21 @@ export function useMailboxSocket(config: Letters['realtime'], refresh: () => voi
     let disposed = false
     let stop: (() => void) | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
-    const fetchUpdates = () => {
+    // Batch bursts without postponing the first update indefinitely. A roster update
+    // subsumes any pending vote counts, never the other way around.
+    let needsFull = false
+    const schedule = (full: boolean) => {
+      needsFull ||= full
       if (disposed || timer) return
-      timer = setTimeout(() => {
-        timer = undefined
-        if (!disposed) refresh()
-      }, 120)
+      timer = setTimeout(
+        () => {
+          timer = undefined
+          const action = needsFull || !roundUpdate ? refresh : roundUpdate
+          needsFull = false
+          if (!disposed) action()
+        },
+        roundUpdate ? 360 : 120,
+      )
     }
     import('@supabase/supabase-js')
       .then(({ createClient }) => {
@@ -49,14 +63,13 @@ export function useMailboxSocket(config: Letters['realtime'], refresh: () => voi
         const client = createClient(url, key, {
           auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
         })
-        const channel = client
-          .channel(topic)
-          .on('broadcast', { event: 'refresh' }, fetchUpdates)
-          .subscribe((state) => {
-            if (disposed) return
-            setOnline(state === 'SUBSCRIBED')
-            if (state === 'SUBSCRIBED') fetchUpdates()
-          })
+        const channel = client.channel(topic).on('broadcast', { event: 'refresh' }, () => schedule(true))
+        if (roundUpdate) channel.on('broadcast', { event: 'round' }, () => schedule(false))
+        channel.subscribe((state) => {
+          if (disposed) return
+          setOnline(state === 'SUBSCRIBED')
+          if (state === 'SUBSCRIBED') schedule(true)
+        })
         stop = () => {
           void client.removeChannel(channel).finally(() => client.realtime.disconnect())
         }
@@ -70,6 +83,6 @@ export function useMailboxSocket(config: Letters['realtime'], refresh: () => voi
       stop?.()
       setOnline(false)
     }
-  }, [url, key, topic, refresh])
+  }, [url, key, topic, refresh, roundUpdate])
   return online
 }

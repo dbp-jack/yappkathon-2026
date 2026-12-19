@@ -4,6 +4,9 @@ export type EventState = {
   code: string
   phase: 'lobby' | 'matching' | 'game' | 'result' | 'ended'
   round: number // 1..5 when in game/result
+  serverNow: number
+  deadline: number | null
+  fallbackAt: number | null
   count: number
   pairs: number
   votes: number
@@ -19,6 +22,11 @@ export type EventState = {
     vote?: 0 | 1
     partnerVote?: 0 | 1
   }
+}
+// Round updates leave the attendee list and the current conversation untouched.
+export type EventSummary = Omit<EventState, 'member' | 'host' | 'realtime'> & {
+  partial: true
+  member?: Pick<NonNullable<EventState['member']>, 'vote' | 'partnerVote'>
 }
 export type EventChat = { messages: ChatMessage[] }
 export const dilemmas = [
