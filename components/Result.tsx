@@ -12,7 +12,8 @@ import {
   QrCode,
   X,
 } from 'lucide-react'
-import { cards, elemental, elements, titleOf, type Mine, type Step } from '@/lib/domain'
+import { animals, cards, elemental, elements, titleOf, type Mine, type Step } from '@/lib/domain'
+import { personalityOf } from '@/lib/personality'
 import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art } from './Winter'
@@ -55,29 +56,6 @@ export function Steps({ steps, times, id }: { steps: Step[]; times: string[]; id
     </div>
   )
 }
-// 태어난 날의 천간을 오행과 음양으로 나눈 기존 계산값을 풀어 쓴다.
-const dayReading = [
-  [
-    '곧게 자라는 나무처럼 먼저 방향을 정하고 꾸준히 나아가는 힘이 있어.',
-    '덩굴처럼 유연해서 낯선 사람과도 공통점을 잘 찾아내.',
-  ],
-  [
-    '햇살처럼 밝은 표현으로 모임에 활기를 더해.',
-    '촛불처럼 작은 말 한마디로 곁에 있는 사람을 따뜻하게 해.',
-  ],
-  [
-    '산처럼 중심을 지키는 편이라 사람들이 마음 놓고 기대곤 해.',
-    '흙이 씨앗을 품듯 작은 가능성을 알아보고 기다려 줄 줄 알아.',
-  ],
-  [
-    '단단한 쇠처럼 결단력이 있어. 복잡할수록 핵심을 잘 짚어.',
-    '잘 다듬은 보석처럼 섬세해서 남들이 놓친 매력도 먼저 알아봐.',
-  ],
-  [
-    '넓은 바다처럼 서로 다른 생각을 받아들이고 새 길을 찾아내.',
-    '가랑비처럼 조용히 스며들어 상대가 마음을 열게 해.',
-  ],
-]
 
 export function Result({
   me,
@@ -107,8 +85,17 @@ export function Result({
     [receive, setReceive] = useState(me.allow_signal)
   const [saving, setSaving] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const personalityTab = useRef<HTMLButtonElement>(null)
   const r = me.ai_result!
+  const { day, conversation, plan, wish } = personalityOf(me, r)
   const Icon = sigils[me.tarot]
+  function openPersonality() {
+    setTab(1)
+    requestAnimationFrame(() => {
+      personalityTab.current?.focus({ preventScroll: true })
+      personalityTab.current?.scrollIntoView({ block: 'start' })
+    })
+  }
   async function save() {
     if (!ref.current || saving) return
     setSaving(true)
@@ -119,6 +106,7 @@ export function Result({
         pixelRatio: 2,
         backgroundColor: '#fff8e9',
         skipFonts: true,
+        filter: (node) => !node.classList?.contains('personality-link'),
       })
       const a = document.createElement('a')
       a.href = src
@@ -156,15 +144,13 @@ export function Result({
         <h3>{r.headline}</h3>
         <p>{r.prediction}</p>
         <div className="day-reading">
-          <b>
-            사주 풀이 · 일간{' '}
-            {
-              ['갑목', '을목', '병화', '정화', '무토', '기토', '경금', '신금', '임수', '계수'][
-                me.element * 2 + Number(me.yin)
-              ]
-            }
-          </b>
-          <p>{dayReading[me.element][Number(me.yin)]}</p>
+          <div className="day-heading">
+            <b>사주 풀이 · 일간 {day.name}</b>
+            <button className="personality-link" onClick={openPersonality}>
+              성향 더 보기 <ChevronRight size={14} />
+            </button>
+          </div>
+          <p>{day.summary}</p>
         </div>
         <small>2026 CHRISTMAS &nbsp; ✦ &nbsp; HAPPY NEW YEAR</small>
       </div>
@@ -193,7 +179,12 @@ export function Result({
       <div className={entry ? 'tabs two' : 'tabs'}>
         {(entry ? ['캐릭터 · 타로', '나의 성향'] : ['캐릭터 · 타로', '나의 성향', '내 코스']).map(
           (t, i) => (
-            <button aria-pressed={tab === i} key={t} onClick={() => setTab(i)}>
+            <button
+              ref={i === 1 ? personalityTab : undefined}
+              aria-pressed={tab === i}
+              key={t}
+              onClick={() => setTab(i)}
+            >
               {t}
             </button>
           ),
@@ -240,10 +231,33 @@ export function Result({
                 </div>
               </div>
             ))}
-            <b>이 순간이 가장 행복할 거야</b>
-            <p>{r.happyMoment}</p>
-            <b>산타의 귀띔</b>
-            <p>{r.trap}</p>
+            <article className="personality-letter">
+              <span className="overline">
+                {animals[me.animal]}띠 · 일간 {day.name} ({me.yin ? '음' : '양'}
+                {elements[me.element]})
+              </span>
+              <h3>{day.heading}</h3>
+              <p>{day.portrait}</p>
+              <p>{day.advice}</p>
+
+              <h4>
+                <Icon size={18} /> {cards[me.tarot]} 카드가 들려주는 대화법
+              </h4>
+              <p>{conversation}</p>
+
+              <h4>마음이 편해지는 크리스마스</h4>
+              <p>{plan}</p>
+              <dl>
+                <dt>이 순간이 가장 행복할 거야</dt>
+                <dd>{r.happyMoment}</dd>
+                <dt>산타의 귀띔</dt>
+                <dd>{r.trap}</dd>
+              </dl>
+
+              <h4>{me.nickname}에게 어울리는 선물</h4>
+              <p>{day.gift}</p>
+              <p className="letter-wish">{wish}</p>
+            </article>
           </>
         ) : (
           <>

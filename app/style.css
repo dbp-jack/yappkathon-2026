@@ -982,6 +982,58 @@ select:focus {
   height: 100%;
   background: #107257;
 }
+.result > .tabs button {
+  scroll-margin-top: 76px;
+}
+.personality-letter {
+  border-top: 1px dashed #d3dace;
+  padding-top: 22px;
+  text-wrap: pretty;
+}
+.personality-letter h3 {
+  font: 400 23px/1.35 'Jua', sans-serif;
+  margin: 6px 0 13px;
+}
+.personality-letter h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 24px 0 8px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fir);
+}
+.personality-letter p {
+  font-size: 16px;
+  line-height: 1.78;
+  color: #324d45;
+}
+.personality-letter dl {
+  margin: 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: #fff6e6;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.personality-letter dt {
+  color: #9b352b;
+  font-size: 14px;
+  font-weight: 750;
+}
+.personality-letter dd {
+  margin: 2px 0 0;
+}
+.personality-letter dd + dt {
+  margin-top: 12px;
+}
+.personality-letter .letter-wish {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px dashed #dfcba4;
+  color: var(--fir);
+  font-weight: 720;
+}
 .steps {
   margin: 23px 0 0;
 }
@@ -1954,6 +2006,22 @@ body:has(.decision[open]) {
   border-top: 1px dashed #dfcba4;
   margin: 13px auto 0;
   padding-top: 11px;
+}
+.day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.personality-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin: -7px 0;
+  color: #a12632;
+  font-size: 13px;
+  font-weight: 720;
 }
 .day-reading b {
   color: var(--fir);
