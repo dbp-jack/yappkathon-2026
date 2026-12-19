@@ -1,6 +1,6 @@
-import type { ChatMessage, Entry, Letters, Profile, Couple } from './domain'
+import type { ChatMessage, Entry, Letters, Profile, Couple, Mine } from './domain'
 
-// 기존 현장 기능과 기록을 보존하고 기본 모임에서는 궁합만 추천한다.
+// 구 버전의 독점 매칭과 게임은 비활성화한 채 방 단위의 추천·신호를 제공한다.
 export const recommendationsOnly = true
 
 // 다른 참가자의 개인 타로와 프로필 설정은 모임으로 전달하지 않는다.
@@ -43,6 +43,22 @@ export function connection(me: Profile, other: EventPeer) {
   }
 }
 
+export type NetworkSignal = {
+  id: string
+  peer: string
+  incoming: boolean
+  status: 'pending' | 'accepted' | 'declined' | 'open' | 'closed'
+  last?: string
+  at: string
+}
+
+export type Network = {
+  enabled: boolean
+  blocked: { id: string; nickname: string }[]
+  signals: NetworkSignal[]
+  realtime?: Letters['realtime']
+}
+
 export type EventState = {
   code: string
   phase: 'lobby' | 'matching' | 'game' | 'result' | 'ended'
@@ -58,7 +74,8 @@ export type EventState = {
   host?: boolean
   member?: {
     busyElsewhere?: boolean
-    me: Profile
+    me: Profile & Partial<Mine>
+    network?: Network
     people: EventPeer[]
     incoming: string[]
     sent: string[]

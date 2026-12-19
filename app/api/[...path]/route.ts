@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { personal, compatibility, couple } from '@/lib/ai'
 import { calculate, createBody, localReading } from '@/lib/fortune'
@@ -87,9 +87,51 @@ async function route(req: NextRequest) {
     }
     const ip = req.headers.get('x-real-ip') ?? 'local'
     if (a === 'profiles' && !b && post) {
-      const data = createBody.extend({ createOnly: z.boolean().optional() }).safeParse(body)
+      const data = createBody
+        .extend({
+          createOnly: z.boolean().optional(),
+          eventCode: z
+            .string()
+            .regex(/^[A-Z0-9]{8}$/)
+            .optional(),
+          requestId: z.uuidv4().optional(),
+        })
+        .safeParse(body)
       if (!data.success) fail('닉네임과 생년월일을 다시 확인해 줘.')
       const values = calculate({ ...data.data, confirmed: true })
+      const issue = (key: string, payload: unknown) => {
+        const res = json(payload)
+        res.cookies.set('santa_session', key, {
+          maxAge: 86400 * 30,
+          httpOnly: true,
+          secure: !!process.env.VERCEL,
+          path: '/',
+          sameSite: 'lax',
+        })
+        return res
+      }
+      if (data.data.eventCode) {
+        const { eventCode, requestId, confirmed } = data.data
+        if (!requestId || !confirmed || !values.eligible) fail('만 14세 이상인지 확인해 주세요.')
+        // 브라우저의 선택 1회에만 쓰는 무작위 키. 쿠키 원문·생년월일은 저장하지 않는다.
+        const key = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY!)
+          .update('santa-event-v1/' + eventCode + '/' + requestId)
+          .digest('hex')
+        const result = await db.rpc('santa_event_profile', {
+          p_code: eventCode,
+          p_previous: token,
+          p_owner: hash(key),
+          p_bucket: hash(ip),
+          p_card: { ...values, reading: { ...localReading(values), fallback: true } },
+        })
+        if (result.error?.message === 'rate_limited')
+          fail('새 운세 요청이 많아요. 잠시 후 다시 시도해 주세요.', 429)
+        if (result.error?.message === 'no_room') fail('모임이 끝났거나 코드를 찾을 수 없어요.', 409)
+        if (result.error?.message === 'profile_changed')
+          fail('이미 만든 운세가 있어요. 새로고침해 주세요.', 409)
+        const profile = check(result) as Mine
+        return issue(key, { profileId: profile.id, profile })
+      }
       await limited('new' + hash(ip), 100)
       const key = randomBytes(32).toString('hex')
       const issued = await db.rpc('santa_issue_profile', {
@@ -106,15 +148,7 @@ async function route(req: NextRequest) {
         fail('지금 매칭 중이야. 대화를 마친 뒤 운세를 다시 뽑아 줘.', 409)
       if (issued.error?.message === 'profile_changed')
         fail('이미 만든 운세가 있어. 새로고침해서 내 카드를 확인해 줘.', 409)
-      const res = json({ profileId: check(issued) })
-      res.cookies.set('santa_session', key, {
-        maxAge: 86400 * 30,
-        httpOnly: true,
-        secure: !!process.env.VERCEL,
-        path: '/',
-        sameSite: 'lax',
-      })
-      return res
+      return issue(key, { profileId: check(issued) })
     }
     const me = token
       ? (check(

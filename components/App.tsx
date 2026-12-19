@@ -20,9 +20,11 @@ const message = (err: unknown) =>
 export default function App({
   eventCode,
   renderJoin,
+  onEventReady,
 }: {
   eventCode?: string
   renderJoin?: (profile: Mine) => React.ReactNode
+  onEventReady?: (profile: Mine) => Promise<void>
 } = {}) {
   const route = usePathname()
   const demo = /^\/demo(\/|$)/.test(route)
@@ -265,11 +267,24 @@ export default function App({
   function pick(choice: number) {
     if (!draft) return
     work(async () => {
-      const { profileId } = await api<{ profileId: string }>('profiles', {
+      const { profileId, profile } = await api<{ profileId: string; profile?: Mine }>('profiles', {
         ...draft,
         choice,
         createOnly: !!eventCode || !me,
+        eventCode,
       })
+      if (eventCode && profile) {
+        reveal(profile.tarot)
+        // 카드 공개 애니메이션과 방 등록을 겹치고, 등록에 실패해도 개인 운세는 그대로 둔다.
+        await Promise.all([
+          new Promise((resolve) => setTimeout(resolve, 550)),
+          draft.shareInRoom ? onEventReady?.(profile) : undefined,
+        ])
+        user(profile)
+        edit(null)
+        fill(null)
+        return
+      }
       const p = await api<Mine>('profiles/' + profileId)
       request.current++
       mail(empty)

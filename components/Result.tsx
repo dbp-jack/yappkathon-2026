@@ -87,8 +87,10 @@ export function Result({
   notify,
   entry,
   rooms = [],
+  joined,
   room,
 }: {
+  joined?: boolean
   entry?: React.ReactNode
   rooms?: JoinedRoom[]
   room?: JoinedRoom
@@ -295,7 +297,7 @@ export function Result({
           className="text-button"
           onClick={() => document.getElementById('join-with-card')?.scrollIntoView({ block: 'center' })}
         >
-          모임 궁합으로 돌아가기
+          {joined ? '모임 추천으로 돌아가기' : '모임 참여 설정으로 돌아가기'}
         </button>
       ) : (
         <>

@@ -1,10 +1,10 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { pair, type Entry, type Profile } from '@/lib/domain'
 import { createBody, localCourse, localReading } from '@/lib/fortune'
-import { recommendationsOnly, type EventChat, type EventState } from '@/lib/event'
+import { recommendationsOnly, type EventChat, type EventState, type Network } from '@/lib/event'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -12,6 +12,13 @@ export const dynamic = 'force-dynamic'
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 const secret = () => randomBytes(32).toString('hex')
+const networkWrites = ['wave', 'answer', 'demoPass', 'mute', 'block', 'closeThread', 'say']
+const messageBody = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine((s) => !s.includes('\u0000'))
 const hostActions = z.discriminatedUnion('action', [
   z.object({
     action: z.enum(['matching', 'game', 'reveal', 'next', 'end']),
@@ -26,7 +33,15 @@ const memberActions = z.discriminatedUnion('action', [
   createBody.pick({ nickname: true }).extend({
     action: z.literal('joinProfile'),
     profileId: z.uuid(),
+    consent: z.literal(true),
   }),
+  z.object({ action: z.literal('wave'), target: z.uuid() }),
+  z.object({ action: z.literal('answer'), signalId: z.uuid(), accept: z.boolean() }),
+  z.strictObject({ action: z.literal('demoPass'), signalId: z.uuid(), simulated: z.literal(true) }),
+  z.object({ action: z.literal('mute'), enabled: z.boolean() }),
+  z.object({ action: z.literal('block'), target: z.uuid(), blocked: z.boolean() }),
+  z.object({ action: z.literal('closeThread'), signalId: z.uuid() }),
+  z.object({ action: z.literal('say'), signalId: z.uuid(), body: messageBody, clientId: z.uuid() }),
   z.object({ action: z.enum(['invite', 'accept', 'cancel', 'decline']), target: z.uuid() }),
   z.object({
     action: z.literal('vote'),
@@ -38,22 +53,24 @@ const memberActions = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('message'),
     matchId: z.uuid(),
-    body: z
-      .string()
-      .trim()
-      .min(1)
-      .max(500)
-      .refine((s) => !s.includes('\u0000')),
+    body: messageBody,
   }),
 ])
 
-type JoinField = 'nickname' | 'birthDate' | 'confirmed'
+type JoinField = 'nickname' | 'birthDate' | 'confirmed' | 'consent'
 const errors: Record<string, [number, string, JoinField?]> = {
   no_room: [404, '행사 코드를 다시 확인해 줘.'],
   host_only: [403, '현재 주최자 기기에서만 진행할 수 있어.'],
   invalid_backup: [403, '백업이 올바르지 않거나 이미 사용됐어. 최신 백업을 확인해 줘.'],
   ended: [409, '이미 끝난 행사야.'],
-  recommendations_only: [403, '이 모임에서는 운세와 궁합 추천만 볼 수 있어.'],
+  recommendations_only: [403, '이 모임에서 사용할 수 없는 기능이야.'],
+  consent_required: [400, '모임에 내 카드를 등록하려면 동의가 필요해.', 'consent'],
+  signals_off: [409, '지금은 상대방이 신호를 받지 않아.'],
+  signal_exists: [409, '이 모임에서 이미 신호를 주고받은 상대야.'],
+  wrong_party: [403, '이 신호에 대해 요청할 권한이 없어.'],
+  signal_handled: [409, '신호 상태가 달라졌어. 다시 확인해 줘.'],
+  simulation_only: [400, '결제 체험에는 실제 결제 정보가 필요하지 않아.'],
+  key_reused: [409, '이미 다른 메시지에 사용한 전송 번호야.'],
   stale_round: [409, '라운드가 바뀌었어. 현재 질문을 확인해 줘.'],
   need_people: [409, '두 명 이상 모이면 매칭을 시작할 수 있어.'],
   need_pair: [409, '한 쌍이 매칭되면 시작해 줘. 30초가 지나면 짝 없이 시작할 수도 있어.'],
@@ -114,6 +131,12 @@ function socketConfig(topic?: string) {
 }
 
 type Card = Pick<Profile, 'id' | 'nickname' | 'animal' | 'element' | 'yin' | 'tarot'>
+type PrivateState = Omit<Network, 'realtime'> & { topic: string }
+
+function network({ enabled, blocked, signals, topic }: PrivateState): Network {
+  return { enabled, blocked, signals, realtime: socketConfig(topic) }
+}
+
 type Snapshot = Omit<EventState, 'member' | 'realtime'> & {
   topic?: string
   member?: {
@@ -121,6 +144,7 @@ type Snapshot = Omit<EventState, 'member' | 'realtime'> & {
     people: Card[]
     incoming: string[]
     sent: string[]
+    network?: PrivateState
     busyElsewhere?: boolean
     vote?: 0 | 1
     partnerVote?: 0 | 1
@@ -167,11 +191,18 @@ function state({ topic, member, ...summary }: Snapshot): EventState {
         ...pair(me, card),
       }))
       .sort((a, b) => b.score - a.score)
-    result.member = { me, people, incoming: [], sent: [] }
+    result.member = {
+      me: { ...me, ai_result: { ...localReading(me), fallback: true }, eligible: true },
+      people,
+      incoming: [],
+      sent: [],
+      network: member.network ? network(member.network) : undefined,
+    }
     return result
   }
-  const { match, people, ...personal } = member
+  const { match, people, network: privateState, ...personal } = member
   result.member = { ...personal, me, people: people.map(asEntry) }
+  if (privateState) result.member.network = network(privateState)
   if (match) {
     const other = asEntry(match.other)
     const course = match.first ? localCourse(me, other) : localCourse(other, me)
@@ -188,6 +219,11 @@ async function route(req: NextRequest) {
     const host = query.get('host') === '1'
     if (recommendationsOnly && (query.has('chat') || query.has('summary')))
       fail(errors.recommendations_only[1], 403)
+    if (
+      (query.has('thread') || query.has('network')) &&
+      (!recommendationsOnly || post || host || (query.has('thread') && query.has('network')))
+    )
+      fail(errors.no_chat[1], 403)
     if (post) {
       if (req.headers.get('x-santa') !== '1' || req.headers.get('sec-fetch-site') === 'cross-site')
         fail('접속 경로를 확인해 줘.', 403)
@@ -203,9 +239,12 @@ async function route(req: NextRequest) {
         if (room && /^[0-9a-f]{64}$/.test(value)) sessions[room[1]] = sha(value)
       }
       if (!Object.keys(sessions).length) return NextResponse.json({ rooms: [] })
-      const { data, error } = await db.rpc('event_room_list', {
-        p_sessions: recommendationsOnly ? { ...sessions, recommendationsOnly: true } : sessions,
-      })
+      const { data, error } = await db.rpc(
+        recommendationsOnly ? 'event_network_rooms' : 'event_room_list',
+        {
+          p_sessions: sessions,
+        },
+      )
       if (error) fail('참가한 방을 불러오지 못했어. 잠시 뒤 다시 확인해 줘.', 503)
       const rooms = recommendationsOnly
         ? data.map(({ code, phase }: Pick<EventState, 'code' | 'phase'>) => ({ code, phase }))
@@ -233,8 +272,13 @@ async function route(req: NextRequest) {
 
     if (post) {
       const input = await req.json().catch(() => null)
-      if (recommendationsOnly && !['joinProfile', 'end', 'backup', 'restore'].includes(input?.action))
+      if (
+        recommendationsOnly &&
+        !['joinProfile', 'end', 'backup', 'restore', ...networkWrites].includes(input?.action)
+      )
         fail(errors.recommendations_only[1], 403)
+      if (networkWrites.includes(input?.action) && (host || !recommendationsOnly))
+        fail(errors.wrong_party[1], 403)
       if (host) {
         const parsed = hostActions.safeParse(input)
         if (!parsed.success) {
@@ -259,10 +303,14 @@ async function route(req: NextRequest) {
         const parsed = memberActions.safeParse(input)
         if (!parsed.success) {
           if (input?.action === 'joinProfile') {
+            if (input.consent !== true) fail(errors.consent_required[1], 400, 'consent')
             if (parsed.error.issues.some((issue) => issue.path[0] === 'nickname'))
               fail('닉네임은 한글, 영문, 숫자, 띄어쓰기, 밑줄로 1~10자까지 가능해.', 400, 'nickname')
             fail(errors.profile_changed[1], 409)
           }
+          if (input?.action === 'demoPass') fail(errors.simulation_only[1])
+          if (input?.action === 'say' && parsed.error.issues.some((issue) => issue.path[0] === 'body'))
+            fail('메시지는 1~500자로 보내 줘.')
           fail('요청 내용을 확인해 줘.')
         }
         const command = parsed.data
@@ -272,12 +320,25 @@ async function route(req: NextRequest) {
           if (!token) fail(errors.profile_needed[1], 401)
           if (command.nickname.replace(/\D/g, '').length >= 8)
             fail('닉네임에 연락처를 쓰지 말아 줘.', 400, 'nickname')
-          data = { profileId: command.profileId, profileHash: sha(token), nickname: command.nickname }
-          session ??= secret()
+          data = {
+            profileId: command.profileId,
+            profileHash: sha(token),
+            nickname: command.nickname,
+            consent: command.consent,
+          }
+          // 첫 입장 요청이 겹쳐도 같은 운세의 두 응답에 동일한 모임 쿠키를 준다.
+          session ??= createHmac('sha256', token).update('event-session-v1/' + code).digest('hex')
         } else {
           data = command
         }
       }
+    } else if (query.has('thread')) {
+      const thread = z.uuid().safeParse(query.get('thread'))
+      if (!thread.success) fail(errors.no_chat[1], 403)
+      action = 'thread'
+      data = { signalId: thread.data }
+    } else if (query.get('network') === '1') {
+      action = 'network'
     } else if (query.has('chat')) {
       const matchId = query.get('chat')
       if (host || !z.uuid().safeParse(matchId).success) fail(errors.no_chat[1], 403)
@@ -287,7 +348,7 @@ async function route(req: NextRequest) {
       action = 'summary'
     }
     if (host && !owner && action !== 'restore') fail(errors.host_only[1], 403)
-    const result = await db.rpc('event_action', {
+    const result = await db.rpc(recommendationsOnly ? 'event_network_action' : 'event_action', {
       p_code: code,
       p_action: action,
       p_host: owner ? sha(owner) : null,
@@ -301,15 +362,28 @@ async function route(req: NextRequest) {
       if (known) fail(known[1], known[0], known[2])
       fail('행사 소식을 불러오지 못했어. 잠시 후 다시 확인해 줘.', 503)
     }
-    const payload = result.data
-    if (post && payload.topic) {
-      // DB 커밋 후 한 번만 전송한다. 투표 갱신 때는 후보 목록을 다시 계산하지 않는다.
-      const event = ['vote', 'game', 'next', 'reveal'].includes(action) ? 'round' : 'refresh'
-      try {
-        await db.channel(payload.topic).httpSend(event, {}, { timeout: 1500 })
-      } catch {
-        // 이미 커밋된 요청은 브라우저가 재전송하지 않도록 그대로 성공 처리한다.
-      }
+    // 상대 구독 주소는 서버 메타데이터다. 응답 본문이나 브로드캐스트에 넣지 않는다.
+    const { _notify, ...payload } = result.data
+    if (post) {
+      const topics: string[] = recommendationsOnly
+        ? action === 'end' || action === 'restore'
+          ? [payload.topic]
+          : (_notify ?? [])
+        : payload.topic
+          ? [payload.topic]
+          : []
+      const event =
+        action === 'block'
+          ? 'roster'
+          : ['vote', 'game', 'next', 'reveal'].includes(action)
+            ? 'round'
+            : 'refresh'
+      // 커밋된 요청은 알림 실패로 중복 실행하지 않는다. 알림에는 빈 객체만 전달한다.
+      await Promise.allSettled(
+        topics
+          .filter(Boolean)
+          .map(async (topic) => db.channel(topic).httpSend(event, {}, { timeout: 1500 })),
+      )
     }
     if (action === 'backup' && issued)
       return NextResponse.json(
@@ -318,7 +392,8 @@ async function route(req: NextRequest) {
       )
     if (action === 'restore' && issued)
       return issue(NextResponse.json({ code }), 'santa_host_' + code, issued)
-    if (action === 'message' || action === 'chat')
+    if (action === 'network') return NextResponse.json(network(payload))
+    if (action === 'message' || action === 'chat' || action === 'thread' || action === 'say')
       return NextResponse.json<EventChat>({ messages: payload.messages })
     if (!recommendationsOnly && payload.partial) {
       const { topic, ...summary } = payload

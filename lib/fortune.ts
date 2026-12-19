@@ -111,7 +111,7 @@ const themes = [
   ],
 ]
 const step = (title: string, detail: string, tip: string): Step => ({ title, detail, tip })
-export function localReading(p: Profile) {
+export function localReading(p: Pick<Profile, 'animal' | 'element' | 'yin' | 'tarot'>) {
   const [headline, prediction, happyMoment, trap, craft, place, walk] = themes[p.element]
   const tip = [
     '새로운 경험이 목의 기운을 깨워 줘.',

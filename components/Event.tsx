@@ -9,7 +9,6 @@ import {
   Heart,
   ChevronRight,
   Sparkles,
-  LockKeyhole,
   MessageCircle,
   UsersRound,
   Copy,
@@ -28,10 +27,12 @@ import {
   recommendationsOnly,
   dilemmas,
   type EventState,
+  type Network,
   type EventSummary,
 } from '@/lib/event'
 import App from './App'
-import { checkBirthday, displayDate, suggestName } from './Story'
+import { NetworkRoom } from './Network'
+import { checkBirthday, displayDate, RoomConsent } from './Story'
 import { type Signal, type Mine, titleOf, labels, elements } from '@/lib/domain'
 import { Art, Stars, Lights } from './Winter'
 import { Zodiac } from './Zodiac'
@@ -41,6 +42,7 @@ type Action = (
   name: string,
   data?: Record<string, unknown>,
   fieldError?: (field: JoinField, message: string) => void,
+  done?: () => void,
 ) => Promise<void>
 type Controls = { state: EventState; busy: boolean; act: Action }
 type Member = NonNullable<EventState['member']>
@@ -543,7 +545,7 @@ function GatheringBoard({ state, busy, act, refresh }: Controls & { refresh: () 
             void act('end')
           }}
         >
-          QR 입장과 모두의 궁합 목록이 닫혀요. 각자 뽑은 운세는 그대로 남아요.
+          QR 입장과 궁합 목록, 이 모임의 대화가 닫혀요. 각자 뽑은 운세는 그대로 남아요.
         </Modal>
       )}
     </div>
@@ -772,16 +774,24 @@ function Board(props: Controls & { refresh: () => void }) {
   )
 }
 
-type JoinField = 'nickname' | 'birthDate' | 'confirmed'
+type JoinField = 'nickname' | 'birthDate' | 'confirmed' | 'consent'
 
-function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
+function Join({
+  state: s,
+  act,
+  busy,
+  me,
+  conflict,
+  joined,
+}: Controls & { me: Mine; conflict: string; joined: (me: Mine) => void }) {
+  const [shared, share] = useState(false)
   const [nickname, name] = useState(me.nickname)
-  const [editing, edit] = useState(false)
+  const [editing, edit] = useState(!!conflict)
   const [birthday, date] = useState('')
   const [eligible, verified] = useState(me.eligible)
   const [consent, confirm] = useState(false)
   const [checking, lock] = useState(false)
-  const [invalid, problem] = useState('')
+  const [invalid, problem] = useState(conflict)
   const [ageError, ageIssue] = useState('')
   const nick = useRef<HTMLInputElement>(null)
   const waiting = busy || checking
@@ -791,7 +801,7 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
     requestAnimationFrame(() => nick.current?.focus())
   }
   async function submit() {
-    if (waiting) return
+    if (waiting || !shared) return
     const alias = nickname.trim()
     if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_ ]{1,10}$/.test(alias) || alias.replace(/\D/g, '').length >= 8)
       return nickIssue('닉네임은 연락처 없이 한글, 영문, 숫자, 밑줄로 적어 주세요.')
@@ -815,7 +825,8 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
         lock(false)
       }
     }
-    await act('joinProfile', { nickname: alias, profileId: me.id }, (field, msg) => {
+    joined(me)
+    await act('joinProfile', { nickname: alias, profileId: me.id, consent: shared }, (field, msg) => {
       if (field === 'nickname') nickIssue(msg)
       else ageIssue(msg)
     })
@@ -836,7 +847,7 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
       {!editing ? (
         <div className="join-as">
           <span>
-            <b>{nickname}</b> 님으로 참여해요
+            명찰 닉네임이 <b>{nickname}</b> 맞나요?
           </span>
           <button
             type="button"
@@ -852,18 +863,8 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
       ) : (
         <>
           <div className="nick-row">
-            <label htmlFor="room-alias">이 모임에서 쓸 닉네임</label>
-            <button
-              type="button"
-              disabled={waiting}
-              onClick={() => {
-                name(suggestName())
-                problem('')
-              }}
-            >
-              <Sparkles size={14} />
-              추천받기
-            </button>
+            <label htmlFor="room-alias">명찰 닉네임</label>
+            <small>중복이면 이름 뒤에 숫자를 붙여 주세요.</small>
           </div>
           <input
             ref={nick}
@@ -927,12 +928,9 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
           {ageError}
         </p>
       )}
-      <p className="ev-privacy">
-        <LockKeyhole size={15} />
-        참여하면 이 모임에 닉네임과 띠, 오행에 따른 궁합이 보여요. 생년월일은 공개되지 않아요.
-      </p>
-      <button type="submit" className="primary" disabled={waiting}>
-        {waiting ? '확인 중…' : '우리 모임 궁합 보기'}
+      <RoomConsent checked={shared} onChange={share} />
+      <button type="submit" className="primary" disabled={waiting || !shared}>
+        {waiting ? '확인 중…' : '이 운세로 모임에 참여하기'}
         <ArrowRight size={18} />
       </button>
     </form>
@@ -1194,6 +1192,8 @@ function Player(props: Controls & { online: boolean; refresh: () => void }) {
 
 export function EventRoom({ code, host }: { code: string; host: boolean }) {
   const path = 'event/' + code + (host ? '?host=1' : '')
+  const own = useRef<Mine | null>(null)
+  const [conflict, setConflict] = useState('')
   const [state, set] = useState<EventState | null>(null)
   const [error, fail] = useState(''),
     [stale, connection] = useState(false)
@@ -1271,10 +1271,32 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
         latest.current?.member &&
         latest.current.phase !== 'lobby'
       try {
+        if (recommendationsOnly && level === 1 && !host && latest.current?.member) {
+          const network = await api<Network>(path + '?network=1')
+          const current = latest.current
+          if (request === seq.current && current?.member) {
+            // 방 알림보다 개인 알림이 먼저 도착한 경우 상대 닉네임도 가져온다.
+            if (
+              network.signals.some((s) => !current.member?.people.some((p) => p.id === s.peer)) ||
+              JSON.stringify(current.member.network?.blocked) !== JSON.stringify(network.blocked)
+            )
+              queued.current = 2
+            else {
+              const next = { ...current, member: { ...current.member, network } }
+              latest.current = next
+              set(next)
+              connection(false)
+            }
+          }
+          return
+        }
         const result = await api<EventState | EventSummary>(path + (summary ? '?summary=1' : ''))
         if (request === seq.current) accept(result)
       } catch (e) {
-        if (request === seq.current && !denied(e)) connection(true)
+        if (request === seq.current) {
+          if (recommendationsOnly && level === 1) queued.current = 2
+          else if (!denied(e)) connection(true)
+        }
       } finally {
         reading.current = false
         const next = queued.current
@@ -1295,13 +1317,16 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
     ended ? undefined : state?.realtime,
     refresh,
     recommendationsOnly ? undefined : roundUpdate,
+    recommendationsOnly
+      ? { privateTopic: state?.member?.network?.realtime?.topic, notify: roundUpdate }
+      : undefined,
   )
   useEffect(() => {
     if (ended) return
     const update = () => {
       if (!document.hidden) refresh()
     }
-    update()
+    if (!latest.current && !reading.current) update()
     document.addEventListener('visibilitychange', update)
     window.addEventListener('online', update)
     window.addEventListener('pageshow', update)
@@ -1323,11 +1348,11 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
         if (!online || stale || !playing || ++checks % 4 === 0) refresh()
         else roundUpdate()
       },
-      online && !stale ? 9000 : 4000,
+      online && !stale ? (recommendationsOnly ? 24000 : 9000) : 4000,
     )
     return () => clearInterval(interval)
   }, [active, refresh, roundUpdate, ended, online, stale])
-  const act: Action = async (action, data = {}, fieldError) => {
+  const act: Action = async (action, data = {}, fieldError, done) => {
     if (working.current || blocked.current) return
     working.current = true
     seq.current++
@@ -1336,12 +1361,13 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
     try {
       const result = await api<EventState | EventSummary>(path, { ...data, action })
       accept(result)
+      done?.()
     } catch (e) {
       if (
         e instanceof RequestError &&
         fieldError &&
         e.field &&
-        ['nickname', 'birthDate', 'confirmed'].includes(e.field)
+        ['nickname', 'birthDate', 'confirmed', 'consent'].includes(e.field)
       ) {
         fieldError(e.field as JoinField, issue(e))
       } else if (!host || !denied(e)) {
@@ -1390,7 +1416,7 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
         <p>
           {state.count}명이 함께한 모임이 끝났어요.
           <br />
-          모임 궁합은 여기까지예요. 내 운세는 계속 볼 수 있어요.
+          궁합 목록과 이 모임의 대화는 닫혔어요. 내 운세는 계속 볼 수 있어요.
         </p>
         <a className="primary" href={host ? '/event' : '/result'}>
           {host ? '모임 시작 화면' : '내 신년운세 보기'}
@@ -1417,10 +1443,37 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
       ) : !state.member ? (
         <App
           eventCode={code}
-          renderJoin={(profile) => <Join key={profile.id} {...controls} me={profile} />}
+          onEventReady={async (profile) => {
+            own.current = profile
+            await act(
+              'joinProfile',
+              { profileId: profile.id, nickname: profile.nickname, consent: true },
+              (field, msg) => (field === 'nickname' ? setConflict(msg) : fail(msg)),
+            )
+          }}
+          renderJoin={(profile) => (
+            <Join
+              key={profile.id}
+              {...controls}
+              me={profile}
+              conflict={conflict}
+              joined={(p) => {
+                own.current = p
+              }}
+            />
+          )}
         />
       ) : recommendationsOnly ? (
-        <Recommendations member={state.member} code={code} online={online} />
+        <NetworkRoom
+          member={state.member}
+          code={code}
+          online={online}
+          act={act}
+          busy={busy}
+          profile={own.current}
+          refresh={refresh}
+          sync={roundUpdate}
+        />
       ) : (
         <Player {...controls} online={online} refresh={refresh} />
       )}

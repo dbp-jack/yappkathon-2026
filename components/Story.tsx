@@ -25,7 +25,14 @@ import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art, Lights, Snow, Stars } from './Winter'
 export type Go = (path: string, replace?: boolean) => void
-export type Draft = { nickname: string; birthDate: string; birthHour: number | null; confirmed: boolean }
+export type Draft = {
+  nickname: string
+  birthDate: string
+  birthHour: number | null
+  confirmed: boolean
+  shareInRoom?: boolean
+  requestId?: string
+}
 export const sigils = [Star, Sun, Orbit, Heart, Scale, Globe, WandSparkles]
 
 export function Landing({
@@ -51,7 +58,7 @@ export function Landing({
     ],
     [
       '우리 모임의 궁합',
-      '모임 QR을 찍으면 내 운세로 함께 온 사람들과의 궁합을 볼 수 있어. 닉네임과 띠를 보고 반가운 얼굴을 찾아봐.',
+      '모임 QR을 찍고 명찰에 적힌 닉네임으로 참여해 봐. 궁합을 보고 반가운 사람에게 먼저 인사를 건네도 좋아.',
     ],
   ]
   return (
@@ -193,6 +200,32 @@ export function displayDate(value: string) {
     [y, m, d].filter(Boolean).join('. '),
   )
 }
+export function RoomConsent({
+  checked,
+  onChange,
+}: {
+  checked: boolean
+  onChange: (value: boolean) => void
+}) {
+  return (
+    <label className="consent room-consent">
+      <input
+        type="checkbox"
+        name="room-consent"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        이 모임에 프로필을 공개할게요 <small>선택</small>
+        <span>
+          닉네임과 띠, 오행에 따른 궁합이 이 모임에만 보여요. 동의하면 추천에 참여하고, 체크하지 않으면
+          나만 운세를 봐요.
+        </span>
+      </span>
+    </label>
+  )
+}
+
 export function Input({
   start,
   me,
@@ -208,6 +241,7 @@ export function Input({
     [date, setDate] = useState(initial?.birthDate.replace(/-/g, '') ?? ''),
     [hour, setHour] = useState(initial?.birthHour?.toString() ?? ''),
     [check, setCheck] = useState(initial?.confirmed ?? false),
+    [shareInRoom, setShareInRoom] = useState(initial?.shareInRoom ?? false),
     [field, setField] = useState(''),
     [error, err] = useState('')
   const birth = date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6, 8)
@@ -240,6 +274,7 @@ export function Input({
           birthDate: birth,
           birthHour: hour === '' ? null : Number(hour),
           confirmed: check,
+          ...(room ? { shareInRoom, requestId: crypto.randomUUID() } : {}),
         })
       }}
     >
@@ -253,7 +288,7 @@ export function Input({
         <Art priority name="yappu-santa" />
       </div>
       {room && (
-        <p className="entry-note">타로 한 장을 뽑으면 내 운세와 이 모임의 궁합을 차례로 볼 수 있어요.</p>
+        <p className="entry-note">서로 알아볼 수 있게 명찰에 적힌 닉네임을 그대로 적어 주세요.</p>
       )}
       <div
         className="form-card"
@@ -263,17 +298,21 @@ export function Input({
         }}
       >
         <div className="nick-row">
-          <label htmlFor="ev-name">닉네임</label>
-          <button
-            type="button"
-            onClick={() => {
-              setNick(suggestName())
-              if (field === 'name') err('')
-            }}
-          >
-            <Sparkles size={14} />
-            추천받기
-          </button>
+          <label htmlFor="ev-name">{room ? '명찰 닉네임' : '닉네임'}</label>
+          {room ? (
+            <small>최대 10자</small>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setNick(suggestName())
+                if (field === 'name') err('')
+              }}
+            >
+              <Sparkles size={14} />
+              추천받기
+            </button>
+          )}
         </div>
         <input
           id="ev-name"
@@ -283,7 +322,7 @@ export function Input({
           required
           value={nick}
           onChange={(e) => setNick(e.target.value)}
-          placeholder="산타가 불러 줄 이름"
+          placeholder={room ? '명찰에 적힌 이름' : '산타가 불러 줄 이름'}
           autoComplete="nickname"
         />
         <span className="form-error" id="nick-error" role="alert">
@@ -330,7 +369,7 @@ export function Input({
             만 14세 이상이에요 <small>{room ? '필수' : '선택'}</small>
             <span>
               {room
-                ? '내 운세를 본 뒤 이 모임에 참여할 수 있어요.'
+                ? '생년월일과 시간은 계산에만 사용해요.'
                 : '체크하면 같은 운세로 모임 궁합을 볼 수 있어요.'}
             </span>
           </span>
@@ -338,6 +377,7 @@ export function Input({
         <span className="form-error" id="age-error" role="alert">
           {field === 'age' && error}
         </span>
+        {room && <RoomConsent checked={shareInRoom} onChange={setShareInRoom} />}
       </div>
       <div className="fine">
         <LockKeyhole size={14} /> 생년월일과 시간은 계산 후 저장하지 않아요.

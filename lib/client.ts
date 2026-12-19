@@ -33,9 +33,11 @@ export function useMailboxSocket(
   config: Letters['realtime'],
   refresh: () => void,
   roundUpdate?: () => void,
+  event?: { privateTopic?: string; notify: () => void },
 ) {
   const [online, setOnline] = useState(false)
   const { url, key, topic } = config ?? {}
+  const { privateTopic, notify } = event ?? {}
   useEffect(() => {
     if (!url || !key || !topic) return
     let disposed = false
@@ -52,10 +54,19 @@ export function useMailboxSocket(
           timer = undefined
           const action = needsFull || !roundUpdate ? refresh : roundUpdate
           needsFull = false
-          if (!disposed) action()
+          if (!disposed && (!notify || !document.hidden)) action()
         },
-        roundUpdate ? 360 : 120,
+        notify ? 750 + Math.random() * 550 : roundUpdate ? 360 : 120,
       )
+    }
+    // 모임 명단과 개인 알림은 소켓 하나를 사용한다. 연속 입장은 한 번의 명단 조회로 모은다.
+    let privateTimer: ReturnType<typeof setTimeout> | undefined
+    const inbox = () => {
+      if (disposed || privateTimer || !notify) return
+      privateTimer = setTimeout(() => {
+        privateTimer = undefined
+        if (!disposed && !document.hidden) notify()
+      }, 90)
     }
     import('@supabase/supabase-js')
       .then(({ createClient }) => {
@@ -65,13 +76,33 @@ export function useMailboxSocket(
         })
         const channel = client.channel(topic).on('broadcast', { event: 'refresh' }, () => schedule(true))
         if (roundUpdate) channel.on('broadcast', { event: 'round' }, () => schedule(false))
+        let publicReady = false,
+          privateReady = !privateTopic
+        const ready = () => {
+          if (disposed) return
+          setOnline(publicReady && privateReady)
+          if (publicReady && privateReady) schedule(true)
+        }
+        const inboxChannel = privateTopic
+          ? client
+              .channel(privateTopic)
+              .on('broadcast', { event: 'refresh' }, inbox)
+              .on('broadcast', { event: 'roster' }, () => schedule(true))
+              .subscribe((state) => {
+                privateReady = state === 'SUBSCRIBED'
+                ready()
+              })
+          : null
         channel.subscribe((state) => {
           if (disposed) return
-          setOnline(state === 'SUBSCRIBED')
-          if (state === 'SUBSCRIBED') schedule(true)
+          publicReady = state === 'SUBSCRIBED'
+          ready()
         })
         stop = () => {
-          void client.removeChannel(channel).finally(() => client.realtime.disconnect())
+          void Promise.all([
+            client.removeChannel(channel),
+            inboxChannel && client.removeChannel(inboxChannel),
+          ]).finally(() => client.realtime.disconnect())
         }
       })
       .catch(() => {
@@ -80,9 +111,10 @@ export function useMailboxSocket(
     return () => {
       disposed = true
       clearTimeout(timer)
+      clearTimeout(privateTimer)
       stop?.()
       setOnline(false)
     }
-  }, [url, key, topic, refresh, roundUpdate])
+  }, [url, key, topic, refresh, roundUpdate, privateTopic, notify])
   return online
 }

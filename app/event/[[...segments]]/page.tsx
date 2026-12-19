@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { EventRoom, EventStart } from '@/components/Event'
 import '../event.css'
+import '../network.css'
 
 export const metadata: Metadata = {
   title: '우리 모임 궁합 · Santa YAPP',
