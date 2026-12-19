@@ -86,8 +86,11 @@ export function Landing({
           </div>
         </div>
         <div className="intro">
+          <h2>오늘, 누구에게 말을 걸어볼까?</h2>
           <p>
-            <strong>내 운세</strong>부터 우리 모임 궁합까지
+            사주와 타로로 알아보는 <strong>우리 모임 궁합.</strong>
+            <br />
+            나와 잘 맞는 사람을 찾고 첫인사를 건네보세요.
           </p>
           <div className="landing-actions">
             <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>

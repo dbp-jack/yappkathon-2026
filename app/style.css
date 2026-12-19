@@ -333,10 +333,16 @@ img {
   margin-top: -1px;
   z-index: 2;
 }
+.intro h2 {
+  margin-bottom: 5px;
+  font-size: clamp(21px, 6.5vw, 27px);
+  color: var(--fir);
+  text-wrap: balance;
+}
 .intro p {
-  font-size: 17px;
-  line-height: 1.55;
-  font-weight: 540;
+  font-size: clamp(14px, 4vw, 16px);
+  line-height: 1.45;
+  font-weight: 500;
   color: #32534a;
   letter-spacing: -0.04em;
 }
@@ -368,7 +374,7 @@ img {
   margin-top: 10px;
 }
 .intro small {
-  margin-top: 19px;
+  margin-top: 14px;
   font-size: 13px;
   color: #687670;
   gap: 5px;
@@ -1392,11 +1398,15 @@ hr {
   }
   .landing-actions { margin-top: 12px; gap: 12px; }
   .intro .primary { min-height: 48px; }
+  .intro h2 {
+    font-size: clamp(21px, 6.5vw, 24px);
+    margin-bottom: 4px;
+  }
   .intro p {
-    font-size: 16px;
+    font-size: 14px;
   }
   .intro small {
-    margin-top: 15px;
+    margin-top: 12px;
   }
   .tarot-body {
     padding-top: 15px;
@@ -1414,12 +1424,11 @@ hr {
   .year {margin-top: 10px}
 }
 @media (max-height: 520px) {
-  .cover .sky {height: max(95px, calc(100svh - 175px));}
+  .cover .sky {height: max(95px, calc(100svh - 215px - env(safe-area-inset-bottom)));}
   .hero-heading {right: 47%; top: 50%; transform: translateY(-50%) rotate(-3deg)}
   .hero-heading h1 {font-size: min(9svh, 40px); margin-top: 0}
-  .hero-heading .script, .year, .intro p,.down,.sky .lights {display: none}
-  .hero-picture {left: 72%; width: min(61%, 74svh);bottom: 15%}
-  .intro {min-height: 166px}
+  .hero-heading .script, .year, .down, .sky .lights {display: none}
+  .hero-picture {left: 72%; width: min(61%, 50svh);bottom: 15%}
   .intro .primary {min-height: 44px}
 }
 @media (prefers-reduced-motion: reduce) {
