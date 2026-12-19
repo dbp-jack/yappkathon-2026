@@ -13,6 +13,7 @@ import {
   Sun,
   WandSparkles,
   Orbit,
+  QrCode,
   Scale,
   Globe,
   LoaderCircle,
@@ -126,6 +127,7 @@ export function Landing({ me, go }: { me: Mine | null; go: Go }) {
           <Gift size={20} />
           {me ? '내 편지 보기' : '운세 뽑으러 가기'}
         </button>
+        <a className="secondary" href="/event" style={{textDecoration:'none'}}><QrCode size={20}/>현장 궁합 게임 열기<ArrowRight size={18}/></a>
         <footer>Santa YAPP &nbsp; · &nbsp; YAPPKATHON 29TH</footer>
       </section>
     </div>

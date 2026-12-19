@@ -180,6 +180,8 @@ export function Chat({
   online,
   demo,
   revision,
+  eventCode,
+  eventPrompt,
   leave,
   busy,
   refresh,
@@ -190,6 +192,8 @@ export function Chat({
   online: boolean
   demo: boolean
   revision: number
+  eventCode?: string
+  eventPrompt?: string
   leave: (s: Signal) => void
   busy: boolean
   refresh: () => void
@@ -208,7 +212,7 @@ export function Chat({
   const field = useRef<HTMLInputElement>(null)
   const name = room.other.nickname,
     step = course?.steps[index]
-  const url = 'signals/' + room.id + '/messages'
+  const url = eventCode ? 'event/' + eventCode + '?chat=' + room.id : 'signals/' + room.id + '/messages'
   useEffect(() => {
     const seq = ++request.current
     let cancelled = false
@@ -244,7 +248,13 @@ export function Chat({
     setSending(true)
     field.current?.focus()
     try {
-      const result = await api<{ messages: ChatMessage[] }>(url, { body })
+      const result = eventCode
+        ? await api<{ messages: ChatMessage[] }>('event/' + eventCode, {
+            action: 'message',
+            matchId: room.id,
+            body,
+          })
+        : await api<{ messages: ChatMessage[] }>(url, { body })
       request.current++
       stick.current = true
       setUnseen(false)
@@ -281,7 +291,7 @@ export function Chat({
   return (
     <main className="chat">
       <div className="chat-head">
-        <button aria-label="채팅방 목록" onClick={() => go('/rooms')}>
+        <button aria-label={eventCode ? '이벤트로' : '채팅방 목록'} onClick={() => go('/rooms')}>
           <ChevronLeft />
         </button>
         <Zodiac animal={room.other.animal} size={43} />
@@ -296,6 +306,12 @@ export function Chat({
           나가기
         </button>
       </div>
+      {eventPrompt && (
+        <button className="ev-back-game" onClick={() => go('/rooms')}>
+          {eventPrompt}
+          <ChevronRight size={17} />
+        </button>
+      )}
       {course && step ? (
         <section className="prompt-card">
           <div className="prompt-title">
