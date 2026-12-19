@@ -93,16 +93,16 @@ export function Landing({
             나와 잘 맞는 사람을 찾고 첫인사를 건네보세요.
           </p>
           <div className="landing-actions">
-            <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
-              <Mail size={20} />
-              {me ? '내 운세 보기' : '나의 운세 뽑기'}
-              <ArrowRight size={19} />
-            </button>
             <a className="primary" href={room ? '/event/' + room.code : '/event'}>
               <QrCode size={20} />
               {room ? '우리 모임 궁합 보기' : '모임 만들기 · 참여하기'}
               <ArrowRight size={19} />
             </a>
+            <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
+              <Mail size={20} />
+              {me ? '내 운세 보기' : '나의 운세 뽑기'}
+              <ArrowRight size={19} />
+            </button>
           </div>
           {!recommendationsOnly && (me || room) ? (
             <button
