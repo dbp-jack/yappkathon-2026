@@ -1,5 +1,28 @@
+import Image from 'next/image'
 import { useId } from 'react'
 import { animals } from '@/lib/domain'
+
+export function YappuZodiac({
+  animal,
+  size,
+  loading,
+}: {
+  animal: number
+  size: number
+  loading?: 'eager' | 'lazy'
+}) {
+  return (
+    <Image
+      className="zodiac"
+      src={`/art/yappu-zodiac/${String(animal + 1).padStart(2, '0')}.webp`}
+      alt={animals[animal] + '띠'}
+      width={size}
+      height={size}
+      loading={loading}
+      unoptimized
+    />
+  )
+}
 
 const colors = [
   '#b3afce',

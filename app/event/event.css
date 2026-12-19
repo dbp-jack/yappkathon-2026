@@ -648,9 +648,10 @@
 .ev .app .fortune-card {
   padding: 17px 14px 15px;
 }
-.ev .app .fortune-card > svg {
+.ev .app .fortune-card > img.zodiac {
   width: clamp(85px, 13svh, 120px);
   height: auto;
+  margin-block: 7px 10px;
 }
 .ev .app .fortune-card h1 {
   font-size: 26px;

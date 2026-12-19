@@ -15,7 +15,7 @@ import {
 import { animals, cards, elemental, elements, titleOf, type Mine, type Step } from '@/lib/domain'
 import { personalityOf } from '@/lib/personality'
 import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
-import { Zodiac } from './Zodiac'
+import { YappuZodiac } from './Zodiac'
 import { Art } from './Winter'
 import { sigils, type Go } from './Story'
 
@@ -97,12 +97,16 @@ export function Result({
     })
   }
   async function save() {
-    if (!ref.current || saving) return
+    const card = ref.current
+    if (!card || saving) return
     setSaving(true)
     try {
       const { toPng } = await import('html-to-image')
-      await document.fonts.ready
-      const src = await toPng(ref.current, {
+      await Promise.all([
+        document.fonts.ready,
+        card.querySelector<HTMLImageElement>('img.zodiac')?.decode(),
+      ])
+      const src = await toPng(card, {
         pixelRatio: 2,
         backgroundColor: '#fff8e9',
         skipFonts: true,
@@ -130,7 +134,7 @@ export function Result({
       <div className="fortune-card" ref={ref}>
         <div className="postline" />
         <div className="script">Santa’s Letter</div>
-        <Zodiac size={154} animal={me.animal} />
+        <YappuZodiac size={154} animal={me.animal} loading="eager" />
         <h1>{titleOf(me)}</h1>
         <div className="pills">
           <span>

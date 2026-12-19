@@ -857,6 +857,12 @@ select:focus {
 .fortune-card .script {
   font-size: 24px;
 }
+.fortune-card > img.zodiac {
+  max-width: 55%;
+  margin: 10px auto 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #fff9e9, 0 0 0 4px #e5be70;
+}
 .fortune-card h1,
 .person h1,
 .match h1 {

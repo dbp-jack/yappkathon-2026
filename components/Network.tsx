@@ -1,5 +1,4 @@
 'use client'
-import Image from 'next/image'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -27,7 +26,7 @@ import {
   type NetworkSignal,
 } from '@/lib/event'
 import { Result } from './Result'
-import { Zodiac } from './Zodiac'
+import { YappuZodiac, Zodiac } from './Zodiac'
 import { Art, Stars } from './Winter'
 
 type Member = NonNullable<EventState['member']>
@@ -205,18 +204,7 @@ export function NetworkRoom({ code, member, act, busy, profile, online, refresh,
       const sig = signals.find((s) => s.peer === person.id)
       return (
         <button className="net-row" key={person.id} onClick={() => see(person)}>
-          {section === 'all' ? (
-            <Image
-              className="zodiac"
-              src={`/art/yappu-zodiac/${String(person.animal + 1).padStart(2, '0')}.webp`}
-              alt={animals[person.animal] + '띠'}
-              width={55}
-              height={55}
-              unoptimized
-            />
-          ) : (
-            <Zodiac animal={person.animal} size={55} />
-          )}
+          <YappuZodiac animal={person.animal} size={55} />
           <span>
             <strong>{person.nickname}</strong>
             <small>{connection(me, person)[0]}</small>
