@@ -21,7 +21,7 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { cards, kstDate, type Mine } from '@/lib/domain'
-import type { JoinedRoom } from '@/lib/event'
+import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art, Lights, Snow, Stars } from './Winter'
 export type Go = (path: string, replace?: boolean) => void
@@ -50,8 +50,8 @@ export function Landing({
       '집에서 느긋하게, 밖에서 신나게. 오후부터 저녁까지 네 성향에 꼭 맞는 세 가지 미션을 준비했어.',
     ],
     [
-      '두 사람의 첫 겨울',
-      '결과를 공유하고 마음이 가는 인연에게 편지를 보내 봐. 서로 마음이 통하면 둘만의 데이트 코스가 열려.',
+      '우리 모임의 궁합',
+      '모임 QR을 찍으면 내 운세로 함께 온 사람들과의 궁합을 볼 수 있어. 닉네임과 띠를 보고 반가운 얼굴을 찾아봐.',
     ],
   ]
   return (
@@ -80,21 +80,21 @@ export function Landing({
         </div>
         <div className="intro">
           <p>
-            <strong>나의 운세</strong>로 시작하는 크리스마스 인연
+            <strong>내 운세</strong>부터 우리 모임 궁합까지
           </p>
           <div className="landing-actions">
             <button className="primary" disabled={!ready} onClick={() => go(me ? '/result' : '/input')}>
               <Mail size={20} />
-              {me ? '내 운세와 인연 보기' : '운세 뽑고 인연 찾기'}
+              {me ? '내 운세 보기' : '나의 운세 뽑기'}
               <ArrowRight size={19} />
             </button>
             <a className="primary" href={room ? '/event/' + room.code : '/event'}>
               <QrCode size={20} />
-              {room ? '현장 게임 이어하기' : '현장 궁합 게임 입장'}
+              {room ? '우리 모임 궁합 보기' : '모임 만들기 · 참여하기'}
               <ArrowRight size={19} />
             </a>
           </div>
-          {me || room ? (
+          {!recommendationsOnly && (me || room) ? (
             <button
               className="text-button"
               onClick={() => go(me?.eligible || room ? '/rooms' : '/input')}
@@ -107,6 +107,10 @@ export function Landing({
                 '다른 운세 뽑기'
               )}
             </button>
+          ) : room ? (
+            <a className="text-button" href="/event">
+              다른 모임 만들기 · 참여하기
+            </a>
           ) : (
             <small>
               <LockKeyhole size={13} /> 가입 없이 30초 · 생년월일 미저장
@@ -121,7 +125,7 @@ export function Landing({
         <p className="script">From Santa</p>
         <h2>편지에 담은 세 가지 선물</h2>
         <div className="story-tabs">
-          {['나의 운세', '하루 코스', '새해 인연'].map((s, i) => (
+          {['나의 운세', '하루 코스', '모임 궁합'].map((s, i) => (
             <button key={s} aria-pressed={page === i} onClick={() => setPage(i)}>
               {s}
             </button>
@@ -181,7 +185,7 @@ export function checkBirthday(date: string, adult: boolean) {
   )
     return '양력 생년월일 8자리를 확인해 줘.'
   if (adult && birth > String(Number(now.slice(0, 4)) - 14) + now.slice(4))
-    return '매칭과 현장 참여는 만 14세부터 가능해.'
+    return '모임 참여는 만 14세부터 가능해.'
   return ''
 }
 export function displayDate(value: string) {
@@ -229,7 +233,7 @@ export function Input({
         }
         if (room && !check) {
           setField('age')
-          return err('현장에 참여하려면 만 14세 이상인지 확인해 줘.')
+          return err('모임에 참여하려면 만 14세 이상인지 확인해 줘.')
         }
         start({
           nickname: nick.trim(),
@@ -249,9 +253,7 @@ export function Input({
         <Art priority name="yappu-santa" />
       </div>
       {room && (
-        <p className="entry-note">
-          타로 한 장을 뽑고 내 운세로 이 방에 참여해요. 공개 피드에는 올라가지 않아요.
-        </p>
+        <p className="entry-note">타로 한 장을 뽑으면 내 운세와 이 모임의 궁합을 차례로 볼 수 있어요.</p>
       )}
       <div
         className="form-card"
@@ -328,8 +330,8 @@ export function Input({
             만 14세 이상이에요 <small>{room ? '필수' : '선택'}</small>
             <span>
               {room
-                ? '입장할 때 이 방에서 쓸 이름을 확인해요.'
-                : '체크하면 같은 운세로 인연을 찾거나 현장 게임에 참여할 수 있어요.'}
+                ? '내 운세를 본 뒤 이 모임에 참여할 수 있어요.'
+                : '체크하면 같은 운세로 모임 궁합을 볼 수 있어요.'}
             </span>
           </span>
         </label>
@@ -341,7 +343,11 @@ export function Input({
         <LockKeyhole size={14} /> 생년월일과 시간은 계산 후 저장하지 않아요.
         <br />만 14세 이상 여부만 확인해요. 시간 미입력 시 정오로 계산해요.
       </div>
-      {me && <p className="warn">새 카드를 뽑으면 기존 결과와 주고받은 신호가 사라져요.</p>}
+      {me && (
+        <p className="warn">
+          새 카드를 뽑으면 기존 운세{me.is_shared ? '와 주고받은 신호' : ''}가 사라져요.
+        </p>
+      )}
 
       <button className="primary">
         타로 카드 뽑으러 가기 <ArrowRight size={19} />

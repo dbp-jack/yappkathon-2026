@@ -1,5 +1,48 @@
 import type { ChatMessage, Entry, Letters, Profile, Couple } from './domain'
 
+// 기존 현장 기능과 기록을 보존하고 기본 모임에서는 궁합만 추천한다.
+export const recommendationsOnly = true
+
+// 다른 참가자의 개인 타로와 프로필 설정은 모임으로 전달하지 않는다.
+export type EventPeer = Pick<Entry, 'id' | 'nickname' | 'animal' | 'element' | 'score' | 'relation'>
+
+const gifts = ['새로운 시도', '따뜻한 표현', '편안한 분위기', '세심한 관찰', '유연한 생각']
+const traits = [
+  '새로운 걸 시작하는',
+  '마음을 바로 표현하는',
+  '느긋하게 기다리는',
+  '작은 차이를 알아보는',
+  '상대의 이야기에 귀 기울이는',
+]
+const support = [
+  '아이디어를 망설일 때 용기를 북돋아 줘요.',
+  '떠올리기만 했던 일에 함께 불을 붙여 줘요.',
+  '바쁜 하루에도 마음을 놓고 쉴 틈을 만들어 줘요.',
+  '아직 막연한 계획을 하나씩 구체화해 줘요.',
+  '복잡한 생각을 정리하고 새로운 관점을 찾아 줘요.',
+]
+
+// 같은 두 사람도 어느 쪽에서 보느냐에 따라 상생의 방향이 달라진다.
+export function connection(me: Profile, other: EventPeer) {
+  switch (other.relation) {
+    case 'support':
+      return ['나를 채워주는 사람', other.nickname + ' 님이 ' + support[me.element]]
+    case 'supported':
+      return ['내가 힘이 되는 사람', '내가 ' + other.nickname + ' 님에게 ' + support[other.element]]
+    case 'same':
+      return ['나와 닮은 사람', '둘 다 ' + traits[me.element] + ' 편이라 서로의 속도가 잘 맞아요.']
+    case 'spark':
+      return [
+        '오늘 나와 운이 좋은 사람',
+        '나의 ' +
+          gifts[me.element] +
+          ', 상대의 ' +
+          gifts[other.element] +
+          '. 서로 다른 장점 덕에 뜻밖의 즐거움을 찾을 수 있어요.',
+      ]
+  }
+}
+
 export type EventState = {
   code: string
   phase: 'lobby' | 'matching' | 'game' | 'result' | 'ended'
@@ -16,7 +59,7 @@ export type EventState = {
   member?: {
     busyElsewhere?: boolean
     me: Profile
-    people: Entry[]
+    people: EventPeer[]
     incoming: string[]
     sent: string[]
     match?: { id: string; other: Entry; course: Couple }

@@ -10,7 +10,7 @@ import type { Mine, Signal, Detail, Entry, Couple, Reading } from '@/lib/domain'
 
 import { api, useMailboxSocket } from '@/lib/client'
 import { Chat, Rooms } from './Chat'
-import type { JoinedRoom } from '@/lib/event'
+import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
 import type { Letters } from '@/lib/domain'
 const empty: Letters = { items: [], pendingCount: 0 }
 const message = (err: unknown) =>
@@ -37,6 +37,8 @@ export default function App({
   const [draft, fill] = useState<Draft | null>(null),
     [chosen, reveal] = useState<number | null>(null)
   const page = eventCode ? (draft ? 'tarot' : me ? 'result' : 'input') : segment
+  const social =
+    !recommendationsOnly || demo || ['feed', 'u', 'inbox', 'match', 'rooms', 'chat'].includes(page)
   const [letters, mail] = useState<Letters>(empty),
     [people, feed] = useState<Entry[]>()
   const [detail, look] = useState<Detail>(),
@@ -71,7 +73,12 @@ export default function App({
     try {
       const data = await api<{ rooms: JoinedRoom[] }>('event/rooms')
       if (requestId === listing.current) {
-        setEventRooms(data.rooms)
+        // 여러 모임에 참여해도 방금 보고 있던 모임으로 먼저 돌아간다.
+        const origin = location.hash.slice(1)
+        const rooms = data.rooms
+        const index = rooms.findIndex((room) => room.code === origin)
+        if (index > 0) rooms.unshift(...rooms.splice(index, 1))
+        setEventRooms(rooms)
         listFailed(false)
       }
     } catch {
@@ -146,7 +153,7 @@ export default function App({
   }, [ready, attempt])
   useEffect(() => {
     if (!ready || eventCode) return
-    if (!me?.eligible && page !== 'rooms') {
+    if ((!social && page !== 'input') || (!me?.eligible && page !== 'rooms')) {
       if (!page || page === 'result') void roomList()
       return
     }
@@ -169,7 +176,7 @@ export default function App({
       document.removeEventListener('visibilitychange', poll)
       window.removeEventListener('santa-demo', poll)
     }
-  }, [ready, me?.id, me?.eligible, refresh, demo, online, page, roomList, eventCode])
+  }, [ready, me?.id, me?.eligible, refresh, demo, online, page, roomList, eventCode, social])
   useEffect(() => {
     if (!mailReady || !['chat', 'match'].includes(page) || active?.id === id) return
     celebrate(undefined)
@@ -356,7 +363,7 @@ export default function App({
       )
     if (!page) return <Landing me={me} go={go} room={currentRoom} ready={ready} />
     if (!ready) return wait
-    if (page === 'input' && (active || eventMatch))
+    if (!eventCode && page === 'input' && (active || eventMatch))
       return (
         <div className="empty">
           <Art name="yappu-letter" />
@@ -423,6 +430,7 @@ export default function App({
           notify={notify}
           entry={renderJoin?.(me)}
           room={currentRoom}
+          rooms={eventRooms}
         />
       )
     if (page === 'feed' && people)
@@ -531,8 +539,8 @@ export default function App({
           </button>
           <div>
             {eventCode ? (
-              <span className="entry-code">현장 · {eventCode}</span>
-            ) : me?.eligible && page !== 'tarot' ? (
+              <span className="entry-code">모임 · {eventCode}</span>
+            ) : social && me?.eligible && page !== 'tarot' ? (
               <>
                 {!demo && (
                   <>

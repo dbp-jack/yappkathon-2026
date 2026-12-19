@@ -23,7 +23,13 @@ import {
   X,
 } from 'lucide-react'
 import { api, RequestError, useMailboxSocket } from '@/lib/client'
-import { dilemmas, type EventState, type EventSummary } from '@/lib/event'
+import {
+  connection,
+  recommendationsOnly,
+  dilemmas,
+  type EventState,
+  type EventSummary,
+} from '@/lib/event'
 import App from './App'
 import { checkBirthday, displayDate, suggestName } from './Story'
 import { type Signal, type Mine, titleOf, labels, elements } from '@/lib/domain'
@@ -84,7 +90,7 @@ function Restore({ disabled, report }: { disabled: boolean; report: (s: string) 
         throw Error()
       choose({ code, token })
     } catch {
-      report('산타의 궁합 게임에서 저장한 주최자 복구 파일을 선택해 주세요.')
+      report('우리 모임에서 저장한 주최자 복구 파일을 선택해 주세요.')
     }
   }
   async function restore() {
@@ -231,7 +237,7 @@ function Backup({ code, disabled, refresh }: { code: string; disabled: boolean; 
           cancel={() => open(false)}
           confirm={save}
         >
-          새 기기의 게임 시작 화면에서 이 파일을 열면 진행 권한이 옮겨져요. 새 파일을 받으면 이전 파일은
+          새 기기의 모임 시작 화면에서 이 파일을 열면 진행 권한이 옮겨져요. 새 파일을 받으면 이전 파일은
           무효가 돼요. 권한이 담긴 파일이니 본인 기기에만 보관하세요.
         </Modal>
       )}
@@ -270,9 +276,9 @@ export function EventStart() {
         <Lights />
         <div className="ev-topscript">Santa YAPP</div>
         <h1>
-          산타의 <em>궁합 게임</em>
+          우리 모임 <em>궁합</em>
         </h1>
-        <p>내 운세로 여기 모인 사람들과 궁합을 봐요</p>
+        <p>타로 한 장으로 시작하는 크리스마스 모임</p>
         <Art name="yappu-letter" priority />
       </div>
       <div className="ev-pad ev-entry">
@@ -287,7 +293,7 @@ export function EventStart() {
             <QrCode size={20} />
             참가자
           </label>
-          <p>QR을 찍거나 방 코드를 입력해 주세요. 내 운세가 있으면 바로 이어져요.</p>
+          <p>QR을 찍거나 모임 코드를 입력해 주세요. 뽑아 둔 운세가 있으면 그대로 쓸 수 있어요.</p>
           <div>
             <input
               id="room-code"
@@ -303,7 +309,7 @@ export function EventStart() {
                     .slice(0, 8),
                 )
               }
-              placeholder="방 코드 8자리"
+              placeholder="모임 코드 8자리"
             />
             <button disabled={!ready || busy || code.length !== 8}>입장하기</button>
           </div>
@@ -313,14 +319,14 @@ export function EventStart() {
             <Projector size={20} />
             주최자
           </h2>
-          <p>큰 화면에서 방을 만들고 입장 QR을 보여 주세요.</p>
+          <p>모임을 만들고 참가자에게 QR을 보여 주세요.</p>
           <button className="primary" onClick={create} disabled={!ready || busy}>
-            {busy ? '방을 만드는 중…' : '새 방 만들기'}
+            {busy ? '모임을 만드는 중…' : '새 모임 만들기'}
             <ArrowRight size={19} />
           </button>
           {last && /^[A-Z0-9]{8}$/.test(last) && (
             <a href={'/event/host/' + last} className="ev-return">
-              최근 주최한 방 열기 · {last}
+              최근 주최한 모임 열기 · {last}
               <ChevronRight size={15} />
             </a>
           )}
@@ -498,6 +504,144 @@ function Round({ state: s, act, busy }: Controls) {
   )
 }
 
+function GatheringBoard({ state, busy, act, refresh }: Controls & { refresh: () => void }) {
+  const [ask, confirm] = useState(false)
+  return (
+    <div className="ev-board">
+      <Invite code={state.code} />
+      <section className="ev-stage">
+        <div className="ev-score" aria-live="polite">
+          <span>
+            <UsersRound />
+            참여 <b>{state.count}</b> 명
+          </span>
+        </div>
+        <div className="ev-wait">
+          <div className="ev-kicker">SANTA YAPP</div>
+          <h1>우리, 얼마나 잘 맞을까?</h1>
+          <p>QR을 찍고 내 운세와 모임 궁합을 확인해요.</p>
+          <Art name="yappu-letter" priority />
+        </div>
+        <div className="ev-main-action">
+          <p>궁합은 각자 휴대폰에서만 볼 수 있어요.</p>
+          <div className="ev-tools">
+            <Backup code={state.code} disabled={busy} refresh={refresh} />
+            <button className="ev-close" disabled={busy} onClick={() => confirm(true)}>
+              모임 종료
+            </button>
+          </div>
+        </div>
+      </section>
+      {ask && (
+        <Modal
+          title="모임을 마칠까요?"
+          label="모임 종료하기"
+          busy={busy}
+          cancel={() => confirm(false)}
+          confirm={() => {
+            confirm(false)
+            void act('end')
+          }}
+        >
+          QR 입장과 모두의 궁합 목록이 닫혀요. 각자 뽑은 운세는 그대로 남아요.
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function Recommendations({ member, code, online }: { member: Member; code: string; online: boolean }) {
+  const { me, people } = member
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [])
+  return (
+    <main className="gather">
+      <div className="ev-top">
+        <Mark />
+        <span>
+          <i className={online ? 'online' : ''} />
+          모임 · {code}
+        </span>
+      </div>
+      <section className="gather-hero">
+        <Stars />
+        <div>
+          <p>{me.nickname} 님의</p>
+          <h1>우리 모임 궁합</h1>
+          <a href={'/result#' + code}>
+            내 운세 다시 보기 <ChevronRight size={15} />
+          </a>
+        </div>
+        <Zodiac animal={me.animal} size={121} />
+      </section>
+      <div className="gather-body">
+        <div className="gather-count" role="status">
+          <h2>
+            <UsersRound size={18} />
+            함께한 사람 <b>{people.length}</b>명
+          </h2>
+          <span>{people.length ? '궁합 높은 순' : '나를 제외한 인원'}</span>
+        </div>
+        {people.length === 0 ? (
+          <section className="gather-empty">
+            <Art name="yappu-rudolph" priority />
+            <h2>첫 번째로 도착했어요!</h2>
+            <p>
+              다른 사람이 같은 모임에 참여하면
+              <br />
+              여기에 바로 궁합이 나타나요.
+            </p>
+          </section>
+        ) : (
+          <>
+            <ol className="gather-list">
+              {people.map((person) => {
+                const [label, reason] = connection(me, person)
+                return (
+                  <li key={person.id}>
+                    <div className="gather-person">
+                      <Zodiac animal={person.animal} size={76} />
+                      <div>
+                        <small>{titleOf(person)}</small>
+                        <h3>{person.nickname}</h3>
+                      </div>
+                      <strong>
+                        {person.score}
+                        <span>점</span>
+                      </strong>
+                    </div>
+                    <div className="gather-reason">
+                      <b>
+                        <Sparkles size={15} />
+                        {label}
+                      </b>
+                      <p>{reason}</p>
+                    </div>
+                  </li>
+                )
+              })}
+            </ol>
+            <p className="gather-note">
+              닉네임과 띠를 보고 먼저 인사해 보세요.
+              <br />
+              새로 참여한 사람은 자동으로 추가돼요.
+            </p>
+            <details>
+              <summary>궁합 점수는 어떻게 나왔나요?</summary>
+              <p>
+                태어난 날의 오행과 음양을 비교하고, 이 모임의 두 사람에게만 정해지는 행운 점수를
+                더했어요. 둘의 점수는 같아도 누구의 운세로 보느냐에 따라 풀이가 달라져요. 재미로 즐겨
+                주세요.
+              </p>
+            </details>
+          </>
+        )}
+      </div>
+    </main>
+  )
+}
+
 function Board(props: Controls & { refresh: () => void }) {
   const { state: s, act, busy } = props
   const [ask, confirm] = useState<'early' | 'end' | 'unpaired'>()
@@ -632,6 +776,7 @@ type JoinField = 'nickname' | 'birthDate' | 'confirmed'
 
 function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
   const [nickname, name] = useState(me.nickname)
+  const [editing, edit] = useState(false)
   const [birthday, date] = useState('')
   const [eligible, verified] = useState(me.eligible)
   const [consent, confirm] = useState(false)
@@ -642,7 +787,8 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
   const waiting = busy || checking
   function nickIssue(message: string) {
     problem(message)
-    nick.current?.focus()
+    edit(true)
+    requestAnimationFrame(() => nick.current?.focus())
   }
   async function submit() {
     if (waiting) return
@@ -685,40 +831,60 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
       }}
     >
       <div className="join-title">
-        <UsersRound size={18} /> 현장 참여 <span>{s.code}</span>
+        <UsersRound size={18} /> 우리 모임 <span>{s.code}</span>
       </div>
-      <div className="nick-row">
-        <label htmlFor="room-alias">이 방에서 쓸 닉네임</label>
-        <button
-          type="button"
-          disabled={waiting}
-          onClick={() => {
-            name(suggestName())
-            problem('')
-          }}
-        >
-          <Sparkles size={14} />
-          추천받기
-        </button>
-      </div>
-      <input
-        ref={nick}
-        id="room-alias"
-        value={nickname}
-        maxLength={10}
-        autoComplete="off"
-        required
-        aria-invalid={!!invalid}
-        aria-describedby="alias-error"
-        disabled={checking}
-        onChange={(e) => {
-          name(e.target.value)
-          problem('')
-        }}
-      />
-      <span id="alias-error" role="alert" className="form-error">
-        {invalid}
-      </span>
+      {!editing ? (
+        <div className="join-as">
+          <span>
+            <b>{nickname}</b> 님으로 참여해요
+          </span>
+          <button
+            type="button"
+            disabled={waiting}
+            onClick={() => {
+              edit(true)
+              requestAnimationFrame(() => nick.current?.select())
+            }}
+          >
+            이름 변경
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="nick-row">
+            <label htmlFor="room-alias">이 모임에서 쓸 닉네임</label>
+            <button
+              type="button"
+              disabled={waiting}
+              onClick={() => {
+                name(suggestName())
+                problem('')
+              }}
+            >
+              <Sparkles size={14} />
+              추천받기
+            </button>
+          </div>
+          <input
+            ref={nick}
+            id="room-alias"
+            value={nickname}
+            maxLength={10}
+            autoComplete="off"
+            required
+            aria-invalid={!!invalid}
+            aria-describedby="alias-error"
+            disabled={checking}
+            onChange={(e) => {
+              name(e.target.value)
+              problem('')
+            }}
+          />
+          <span id="alias-error" role="alert" className="form-error">
+            {invalid}
+          </span>
+        </>
+      )}
       {!eligible && (
         <>
           {!me.canConfirmAge && (
@@ -762,10 +928,11 @@ function Join({ state: s, act, busy, me }: Controls & { me: Mine }) {
         </p>
       )}
       <p className="ev-privacy">
-        <LockKeyhole size={15} />이 방에서 닉네임과 띠, 궁합이 보여요. 공개 피드 설정은 그대로 유지돼요.
+        <LockKeyhole size={15} />
+        참여하면 이 모임에 닉네임과 띠, 오행에 따른 궁합이 보여요. 생년월일은 공개되지 않아요.
       </p>
       <button type="submit" className="primary" disabled={waiting}>
-        {waiting ? '확인 중…' : '이 운세로 방 입장하기'}
+        {waiting ? '확인 중…' : '우리 모임 궁합 보기'}
         <ArrowRight size={18} />
       </button>
     </form>
@@ -1097,7 +1264,12 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
       }
       reading.current = true
       const request = ++seq.current
-      const summary = level === 1 && !host && latest.current?.member && latest.current.phase !== 'lobby'
+      const summary =
+        !recommendationsOnly &&
+        level === 1 &&
+        !host &&
+        latest.current?.member &&
+        latest.current.phase !== 'lobby'
       try {
         const result = await api<EventState | EventSummary>(path + (summary ? '?summary=1' : ''))
         if (request === seq.current) accept(result)
@@ -1119,7 +1291,11 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
     void read(1)
   }, [read])
   const ended = state?.phase === 'ended'
-  const online = useMailboxSocket(ended ? undefined : state?.realtime, refresh, roundUpdate)
+  const online = useMailboxSocket(
+    ended ? undefined : state?.realtime,
+    refresh,
+    recommendationsOnly ? undefined : roundUpdate,
+  )
   useEffect(() => {
     if (ended) return
     const update = () => {
@@ -1185,7 +1361,7 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
     return (
       <main className="ev ev-mobile ev-loading">
         <Art name="laptop" />
-        <h2>{error || (stale ? '연결을 기다리는 중이에요' : '이벤트 방을 여는 중이에요')}</h2>
+        <h2>{error || (stale ? '연결을 기다리는 중이에요' : '모임을 여는 중이에요')}</h2>
         {(error || stale) && (
           <>
             <button
@@ -1212,14 +1388,12 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
         <Art name="jump" />
         <h1>메리 크리스마스!</h1>
         <p>
-          {state.count}명이 함께한 게임이 끝났어요.
+          {state.count}명이 함께한 모임이 끝났어요.
           <br />
-          매칭과 대화는 여기서 종료돼요.
-          <br />
-          이전 대화는 다시 열 수 없고 연락처는 공유되지 않아요.
+          모임 궁합은 여기까지예요. 내 운세는 계속 볼 수 있어요.
         </p>
         <a className="primary" href={host ? '/event' : '/result'}>
-          {host ? '이벤트 시작 화면' : '내 신년운세 보기'}
+          {host ? '모임 시작 화면' : '내 신년운세 보기'}
         </a>
       </main>
     )
@@ -1231,16 +1405,22 @@ export function EventRoom({ code, host }: { code: string; host: boolean }) {
             <Mark />
             <span>
               <i className={online ? 'online' : ''} />
-              {stages[state.phase]} · 주최자 화면
+              {recommendationsOnly ? '우리 모임' : stages[state.phase]} · 주최자 화면
             </span>
           </div>
-          <Board key={state.phase + state.round} {...controls} refresh={refresh} />
+          {recommendationsOnly ? (
+            <GatheringBoard {...controls} refresh={refresh} />
+          ) : (
+            <Board key={state.phase + state.round} {...controls} refresh={refresh} />
+          )}
         </>
       ) : !state.member ? (
         <App
           eventCode={code}
           renderJoin={(profile) => <Join key={profile.id} {...controls} me={profile} />}
         />
+      ) : recommendationsOnly ? (
+        <Recommendations member={state.member} code={code} online={online} />
       ) : (
         <Player {...controls} online={online} refresh={refresh} />
       )}

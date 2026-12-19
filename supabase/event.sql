@@ -195,9 +195,16 @@ begin
   return next_id;
 end $$;
 
--- 방 쿠키가 인증된 참가자에게만 자신의 현재 방과 상대의 최소 정보만 반환한다.
+-- 기존 호출과 같은 시그니처를 유지한다. 추천 모드는 모임 코드와 상태만 읽는다.
 create or replace function public.event_room_list(p_sessions jsonb) returns jsonb
 language sql stable security definer set search_path='' as $$
+  select case when p_sessions @> '{"recommendationsOnly":true}' then (
+    select coalesce(jsonb_agg(jsonb_build_object('code',u.code,'phase',r.phase)
+      order by u.joined_at desc,u.code),'[]'::jsonb)
+    from jsonb_each_text(p_sessions - 'recommendationsOnly') ticket
+    join public.event_members u on u.code=ticket.key and u.session_hash=ticket.value
+    join public.event_rooms r on r.code=u.code and r.phase<>'ended'
+  ) else (
   select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
     'code',u.code,'phase',r.phase,
     'match',case when m.id is not null then jsonb_build_object(
@@ -208,7 +215,8 @@ language sql stable security definer set search_path='' as $$
   join public.event_members u on u.code=ticket.key and u.session_hash=ticket.value
   join public.event_rooms r on r.code=u.code and r.phase<>'ended'
   left join public.event_matches m on m.code=u.code and m.closed_at is null and u.id in(m.a,m.b)
-  left join public.event_members peer on peer.code=u.code and peer.id=case when u.id=m.a then m.b else m.a end;
+  left join public.event_members peer on peer.code=u.code and peer.id=case when u.id=m.a then m.b else m.a end
+  ) end;
 $$;
 revoke execute on function public.event_slots_changed(),public.event_guard_profile(),public.event_room_list(jsonb),
   public.santa_issue_profile(text,text,boolean,jsonb) from public,anon,authenticated;
@@ -225,6 +233,7 @@ declare
   r public.event_rooms%rowtype;
   link public.event_matches%rowtype;
   is_host boolean := p_action in ('host','matching','game','reveal','next','end','backup','restore');
+  recommendations_only boolean := p_data @> '{"recommendationsOnly":true}';
   writing boolean := p_action not in ('host','state','summary','chat');
   -- 기존 앱은 투표 결과로도 전체 상태를 기대하므로 명시한 요청에만 요약 응답을 준다.
   partial_state boolean := p_action='summary' or (p_action='vote' and p_data @> '{"summary":true}');
@@ -243,6 +252,8 @@ declare
   payload jsonb;
   participant jsonb;
 begin
+  if recommendations_only and p_action not in ('state','host','joinProfile','end','backup','restore')
+    then raise exception 'recommendations_only'; end if;
   if writing and p_action<>'vote' then
     select * into r from public.event_rooms where code=p_code for update;
   else
@@ -386,6 +397,27 @@ begin
           values(p_code,match_id_arg,actor,p_data->>'body');
       end if;
     elsif p_action not in ('state','summary','joinProfile') then raise exception 'wrong_phase'; end if;
+  end if;
+
+  -- 같은 모임의 유효한 참여자에게만 행사 전용 카드와 익명 ID를 반환한다.
+  -- 기존 진행 단계와 개인·행사 대화 여부는 추천 대상을 제한하지 않는다.
+  if recommendations_only then
+    payload:=jsonb_build_object(
+      'code',p_code,'phase',r.phase,
+      'count',(select count(*) from public.event_members where code=p_code),
+      'serverNow',floor(extract(epoch from clock_timestamp())*1000)::bigint,
+      'round',0,'pairs',0,'votes',0,'deadline',null,'fallbackAt',null
+    );
+    if not is_host and actor is null then return payload; end if;
+    payload:=payload||jsonb_build_object('topic','event:'||r.topic::text);
+    if is_host then return payload||jsonb_build_object('host',true); end if;
+    if r.phase='ended' then return payload; end if;
+    return payload||jsonb_build_object('member',jsonb_build_object(
+      'me',(select card from public.event_cards where code=p_code and id=actor),
+      'people',(select coalesce(jsonb_agg(card order by joined_at,id),'[]'::jsonb)
+        from public.event_cards where code=p_code and id<>actor),
+      'incoming','[]'::jsonb,'sent','[]'::jsonb
+    ));
   end if;
 
   -- 실시간 갱신 신호는 커밋 성공 후 API에서 한 번만 전송한다.

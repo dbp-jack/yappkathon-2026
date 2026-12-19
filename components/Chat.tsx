@@ -14,7 +14,7 @@ import {
 import { api, RequestError } from '@/lib/client'
 import type { ChatMessage, Couple, Signal } from '@/lib/domain'
 import type { Go } from './Story'
-import type { JoinedRoom } from '@/lib/event'
+import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art } from './Winter'
 
@@ -230,10 +230,14 @@ export function Rooms({
       )}
       {pendingRooms.map((room) => (
         <a key={room.code} className="join-bridge" href={'/event/' + room.code}>
-          <Gamepad2 size={23} />
+          {recommendationsOnly ? <Sparkles size={23} /> : <Gamepad2 size={23} />}
           <span>
-            <b>현장 게임 · {room.code}</b>
-            <small>{status[room.phase]} · 방으로 돌아가기</small>
+            <b>
+              {recommendationsOnly ? '우리 모임 궁합' : '현장 게임'} · {room.code}
+            </b>
+            <small>
+              {recommendationsOnly ? '궁합 추천 다시 보기' : status[room.phase] + ' · 방으로 돌아가기'}
+            </small>
           </span>
           <ChevronRight size={18} />
         </a>

@@ -1940,3 +1940,17 @@ body:has(.decision[open]) {
     display: none;
   }
 }
+
+.fortune-card .day-reading {
+  border-top: 1px dashed #dfcba4;
+  margin: 13px auto 0;
+  padding-top: 11px;
+}
+.day-reading b {
+  color: var(--fir);
+  font-size: 14px;
+}
+.fortune-card .day-reading p {
+  font-size: 14px;
+  margin-top: 4px;
+}

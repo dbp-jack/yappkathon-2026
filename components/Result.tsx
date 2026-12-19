@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { cards, elemental, elements, titleOf, type Mine, type Step } from '@/lib/domain'
-import type { JoinedRoom } from '@/lib/event'
+import { recommendationsOnly, type JoinedRoom } from '@/lib/event'
 import { Zodiac } from './Zodiac'
 import { Art } from './Winter'
 import { sigils, type Go } from './Story'
@@ -55,6 +55,30 @@ export function Steps({ steps, times, id }: { steps: Step[]; times: string[]; id
     </div>
   )
 }
+// 태어난 날의 천간을 오행과 음양으로 나눈 기존 계산값을 풀어 쓴다.
+const dayReading = [
+  [
+    '곧게 자라는 나무처럼 먼저 방향을 정하고 꾸준히 나아가는 힘이 있어.',
+    '덩굴처럼 유연해서 낯선 사람과도 공통점을 잘 찾아내.',
+  ],
+  [
+    '햇살처럼 밝은 표현으로 모임에 활기를 더해.',
+    '촛불처럼 작은 말 한마디로 곁에 있는 사람을 따뜻하게 해.',
+  ],
+  [
+    '산처럼 중심을 지키는 편이라 사람들이 마음 놓고 기대곤 해.',
+    '흙이 씨앗을 품듯 작은 가능성을 알아보고 기다려 줄 줄 알아.',
+  ],
+  [
+    '단단한 쇠처럼 결단력이 있어. 복잡할수록 핵심을 잘 짚어.',
+    '잘 다듬은 보석처럼 섬세해서 남들이 놓친 매력도 먼저 알아봐.',
+  ],
+  [
+    '넓은 바다처럼 서로 다른 생각을 받아들이고 새 길을 찾아내.',
+    '가랑비처럼 조용히 스며들어 상대가 마음을 열게 해.',
+  ],
+]
+
 export function Result({
   me,
   go,
@@ -62,9 +86,11 @@ export function Result({
   busy,
   notify,
   entry,
+  rooms = [],
   room,
 }: {
   entry?: React.ReactNode
+  rooms?: JoinedRoom[]
   room?: JoinedRoom
   me: Mine
   go: Go
@@ -127,29 +153,49 @@ export function Result({
         </div>
         <h3>{r.headline}</h3>
         <p>{r.prediction}</p>
+        <div className="day-reading">
+          <b>
+            사주 풀이 · 일간{' '}
+            {
+              ['갑목', '을목', '병화', '정화', '무토', '기토', '경금', '신금', '임수', '계수'][
+                me.element * 2 + Number(me.yin)
+              ]
+            }
+          </b>
+          <p>{dayReading[me.element][Number(me.yin)]}</p>
+        </div>
         <small>2026 CHRISTMAS &nbsp; ✦ &nbsp; HAPPY NEW YEAR</small>
       </div>
       {entry ?? (
         <a className="join-bridge" href={room ? '/event/' + room.code : '/event'}>
           <QrCode size={23} />
           <span>
-            <b>{room ? '현장 게임으로 돌아가기' : '이 운세로 현장 게임 참여하기'}</b>
+            <b>{room ? '우리 모임 궁합 다시 보기' : '이 운세로 모임 궁합 보기'}</b>
             <small>
-              {room
-                ? room.code + ' · ' + (room.match ? '짝과 대화하기' : '참여 중인 방')
-                : 'QR이나 방 코드로 함께 있는 사람과 궁합 보기'}
+              {room ? room.code + ' · 참여 중인 모임' : 'QR이나 모임 코드로 참여할 수 있어요'}
             </small>
           </span>
           <ChevronRight size={18} />
         </a>
       )}
+      {!entry &&
+        recommendationsOnly &&
+        rooms
+          .filter((other) => other.code !== room?.code)
+          .map((other) => (
+            <a key={other.code} className="text-button" href={'/event/' + other.code}>
+              모임 {other.code} 궁합 다시 보기 <ChevronRight size={16} />
+            </a>
+          ))}
       {r.fallback && <div className="fallback">기본 해석 · 띠와 오행, 타로를 조합했어요</div>}
-      <div className="tabs">
-        {['캐릭터 · 타로', '나의 성향', '내 코스'].map((t, i) => (
-          <button aria-pressed={tab === i} key={t} onClick={() => setTab(i)}>
-            {t}
-          </button>
-        ))}
+      <div className={entry ? 'tabs two' : 'tabs'}>
+        {(entry ? ['캐릭터 · 타로', '나의 성향'] : ['캐릭터 · 타로', '나의 성향', '내 코스']).map(
+          (t, i) => (
+            <button aria-pressed={tab === i} key={t} onClick={() => setTab(i)}>
+              {t}
+            </button>
+          ),
+        )}
       </div>
       <div className="section">
         {tab === 0 ? (
@@ -167,9 +213,11 @@ export function Result({
               <b>2027년, 산타가 전하는 말</b>
               <p>{r.newYear}</p>
             </aside>
-            <button className="next-link" onClick={() => setTab(2)}>
-              12월 25일엔 뭐 하지? <ChevronRight size={18} />
-            </button>
+            {!entry && (
+              <button className="next-link" onClick={() => setTab(2)}>
+                12월 25일엔 뭐 하지? <ChevronRight size={18} />
+              </button>
+            )}
           </>
         ) : tab === 1 ? (
           <>
@@ -216,6 +264,7 @@ export function Result({
         )}
       </div>
       {!entry &&
+        !recommendationsOnly &&
         (me.eligible ? (
           <>
             <button
@@ -236,12 +285,17 @@ export function Result({
         ) : (
           <p className="fine">피드와 신호는 만 14세 이상 확인 후 열려요.</p>
         ))}
+      {!entry && recommendationsOnly && me.is_shared && (
+        <button className="text-button" onClick={() => open(true)}>
+          기존 공개 설정 관리
+        </button>
+      )}
       {entry ? (
         <button
           className="text-button"
           onClick={() => document.getElementById('join-with-card')?.scrollIntoView({ block: 'center' })}
         >
-          현장 입장으로 돌아가기
+          모임 궁합으로 돌아가기
         </button>
       ) : (
         <>
@@ -250,7 +304,7 @@ export function Result({
           </button>
           {room && (
             <a className="text-button" href="/event">
-              다른 현장 방 입장하기
+              다른 모임 만들기 · 참여하기
             </a>
           )}
         </>

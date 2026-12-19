@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { pair, type Entry, type Profile } from '@/lib/domain'
 import { createBody, localCourse, localReading } from '@/lib/fortune'
-import type { EventChat, EventState } from '@/lib/event'
+import { recommendationsOnly, type EventChat, type EventState } from '@/lib/event'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -53,6 +53,7 @@ const errors: Record<string, [number, string, JoinField?]> = {
   host_only: [403, '현재 주최자 기기에서만 진행할 수 있어.'],
   invalid_backup: [403, '백업이 올바르지 않거나 이미 사용됐어. 최신 백업을 확인해 줘.'],
   ended: [409, '이미 끝난 행사야.'],
+  recommendations_only: [403, '이 모임에서는 운세와 궁합 추천만 볼 수 있어.'],
   stale_round: [409, '라운드가 바뀌었어. 현재 질문을 확인해 줘.'],
   need_people: [409, '두 명 이상 모이면 매칭을 시작할 수 있어.'],
   need_pair: [409, '한 쌍이 매칭되면 시작해 줘. 30초가 지나면 짝 없이 시작할 수도 있어.'],
@@ -135,12 +136,39 @@ function profile(card: Card): Profile {
 }
 
 function state({ topic, member, ...summary }: Snapshot): EventState {
-  const result: EventState = { ...summary, realtime: socketConfig(topic) }
-  if (!member) return result
+  const result: EventState = recommendationsOnly
+    ? {
+        code: summary.code,
+        phase: summary.phase,
+        count: summary.count,
+        serverNow: summary.serverNow,
+        round: 0,
+        pairs: 0,
+        votes: 0,
+        deadline: null,
+        fallbackAt: null,
+        host: summary.host,
+        realtime: socketConfig(topic),
+      }
+    : { ...summary, realtime: socketConfig(topic) }
+  if (!member || (recommendationsOnly && (summary.host || summary.phase === 'ended'))) return result
   const me = profile(member.me)
   const asEntry = (card: Card): Entry => {
     const other = profile(card)
     return { ...other, ...pair(me, other) }
+  }
+  if (recommendationsOnly) {
+    const people = member.people
+      .map((card) => ({
+        id: card.id,
+        nickname: card.nickname,
+        animal: card.animal,
+        element: card.element,
+        ...pair(me, card),
+      }))
+      .sort((a, b) => b.score - a.score)
+    result.member = { me, people, incoming: [], sent: [] }
+    return result
   }
   const { match, people, ...personal } = member
   result.member = { ...personal, me, people: people.map(asEntry) }
@@ -158,6 +186,8 @@ async function route(req: NextRequest) {
     const post = req.method === 'POST'
     const query = req.nextUrl.searchParams
     const host = query.get('host') === '1'
+    if (recommendationsOnly && (query.has('chat') || query.has('summary')))
+      fail(errors.recommendations_only[1], 403)
     if (post) {
       if (req.headers.get('x-santa') !== '1' || req.headers.get('sec-fetch-site') === 'cross-site')
         fail('접속 경로를 확인해 줘.', 403)
@@ -173,9 +203,14 @@ async function route(req: NextRequest) {
         if (room && /^[0-9a-f]{64}$/.test(value)) sessions[room[1]] = sha(value)
       }
       if (!Object.keys(sessions).length) return NextResponse.json({ rooms: [] })
-      const { data, error } = await db.rpc('event_room_list', { p_sessions: sessions })
+      const { data, error } = await db.rpc('event_room_list', {
+        p_sessions: recommendationsOnly ? { ...sessions, recommendationsOnly: true } : sessions,
+      })
       if (error) fail('참가한 방을 불러오지 못했어. 잠시 뒤 다시 확인해 줘.', 503)
-      return NextResponse.json({ rooms: data })
+      const rooms = recommendationsOnly
+        ? data.map(({ code, phase }: Pick<EventState, 'code' | 'phase'>) => ({ code, phase }))
+        : data
+      return NextResponse.json({ rooms })
     }
     if (code === 'CREATE' && post) {
       const token = secret()
@@ -198,6 +233,8 @@ async function route(req: NextRequest) {
 
     if (post) {
       const input = await req.json().catch(() => null)
+      if (recommendationsOnly && !['joinProfile', 'end', 'backup', 'restore'].includes(input?.action))
+        fail(errors.recommendations_only[1], 403)
       if (host) {
         const parsed = hostActions.safeParse(input)
         if (!parsed.success) {
@@ -255,7 +292,8 @@ async function route(req: NextRequest) {
       p_action: action,
       p_host: owner ? sha(owner) : null,
       p_session: session ? sha(session) : null,
-      p_data: data,
+      // 클라이언트가 본문으로 보낸 플래그는 사용하지 않는다.
+      p_data: recommendationsOnly ? { ...data, recommendationsOnly: true } : data,
     })
     if (result.error) {
       if (result.error.code === '23505') fail(errors.taken[1], 409)
@@ -282,7 +320,7 @@ async function route(req: NextRequest) {
       return issue(NextResponse.json({ code }), 'santa_host_' + code, issued)
     if (action === 'message' || action === 'chat')
       return NextResponse.json<EventChat>({ messages: payload.messages })
-    if (payload.partial) {
+    if (!recommendationsOnly && payload.partial) {
       const { topic, ...summary } = payload
       return NextResponse.json(summary)
     }

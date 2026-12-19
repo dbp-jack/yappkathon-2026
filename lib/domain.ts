@@ -90,7 +90,8 @@ export type Letters = {
 }
 export type ChatMessage = { id: string; mine: boolean; body: string; created_at: string }
 export type Detail = { person: Entry; signal: Signal | null; ai: MatchReading }
-export function pair(me: Profile, other: Profile): Pair {
+type PairInput = Pick<Profile, 'id' | 'element' | 'yin'>
+export function pair(me: PairInput, other: PairInput): Pair {
   const gap = (me.element - other.element + 5) % 5
   const relation = (['same', 'support', 'spark', 'spark', 'supported'] as const)[gap]
   let salt = 0
@@ -103,6 +104,6 @@ export function pair(me: Profile, other: Profile): Pair {
       (salt % 8),
   }
 }
-export const titleOf = (p: Profile) => epithets[p.animal] + ' ' + animals[p.animal]
+export const titleOf = (p: Pick<Profile, 'animal'>) => epithets[p.animal] + ' ' + animals[p.animal]
 export const kstDate = (date = new Date()) =>
   new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 10)

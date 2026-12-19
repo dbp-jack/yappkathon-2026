@@ -4,8 +4,8 @@ import { EventRoom, EventStart } from '@/components/Event'
 import '../event.css'
 
 export const metadata: Metadata = {
-  title: '산타의 궁합 게임 · Santa YAPP',
-  description: '현장에서 QR로 만나 둘만의 궁합을 확인하고 밸런스 게임을 즐겨요.',
+  title: '우리 모임 궁합 · Santa YAPP',
+  description: 'QR로 모임에 들어와 타로 한 장을 뽑고, 내 운세와 우리 모임의 궁합을 확인해요.',
   robots: { index: false, follow: false },
 }
 export default async function EventPage({ params }: { params: Promise<{ segments?: string[] }> }) {
