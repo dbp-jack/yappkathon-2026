@@ -1,0 +1,38 @@
+{
+  "name": "santa-yapp-2026",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "^15.5.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "lunar-typescript": "^1.7.0",
+    "@supabase/supabase-js": "^2.80.0",
+    "@fontsource/jua": "^5.2.0",
+    "@fontsource/damion": "^5.2.0",
+    "pretendard": "^1.3.9",
+    "zod": "^4.1.0",
+    "ai": "^6.0.0",
+    "@ai-sdk/google": "^3.0.0",
+    "@ai-sdk/openai": "^3.0.0",
+    "motion": "^12.23.0",
+    "lucide-react": "^0.562.0",
+    "canvas-confetti": "^1.9.3",
+    "html-to-image": "^1.11.13"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/node": "^22",
+    "@types/canvas-confetti": "^1",
+    "typescript": "^5.9.2"
+  }
+}
